@@ -1,0 +1,4 @@
+<div class="table-scroll"><table><thead><tr><th>Order</th><th>Customer</th><th>Date</th><th>Total</th><th>Status</th><th>Payment</th></tr></thead><tbody>
+@forelse($orders as $order)<tr><td class="strong">{{ $order->number }}</td><td>{{ $order->user?->name ?? 'Deleted account' }}</td><td class="muted">{{ $order->created_at->timezone('Asia/Phnom_Penh')->format('M j, Y') }}</td><td class="strong">${{ number_format((float) $order->total, 2) }}</td><td><span class="status status-{{ $order->status }}">{{ ucfirst(str_replace('_', ' ', $order->status)) }}</span></td><td class="muted">{{ ucfirst($order->payment_status) }}</td></tr>
+@empty<tr><td colspan="6"><div class="empty-table"><x-admin-icon name="bag" /><strong>No orders found.</strong><p>New customer orders will appear here.</p></div></td></tr>@endforelse
+</tbody></table></div>
