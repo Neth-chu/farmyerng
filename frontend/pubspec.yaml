@@ -42,6 +42,10 @@ dependencies:
   clock: ^1.1.2
   image_picker: ^1.2.2
   shared_preferences: ^2.5.5
+  qr_flutter: ^4.1.0
+  pdf: ^3.14.0
+  printing: ^5.16.0
+  file_picker: ^13.6.3
 
 dev_dependencies:
   flutter_test:
@@ -55,6 +59,7 @@ dev_dependencies:
   flutter_lints: ^5.0.0
   integration_test:
     sdk: flutter
+  flutter_launcher_icons: ^0.14.4
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -71,6 +76,7 @@ flutter:
     - assets/images/logo.png
     - assets/images/crest.png
     - assets/images/splash_basket.png
+    - assets/images/home/
     - assets/images/onboarding/
     - assets/images/accounts/
     - assets/images/payments/

@@ -16,6 +16,18 @@ class PaywayPayment extends Model
         return ['gateway_data' => 'encrypted:array', 'expires_at' => 'datetime', 'verified_at' => 'datetime', 'stock_released' => 'boolean'];
     }
 
+    /** A sample payment from local test mode, unknown to PayWay. */
+    public function isTest(): bool
+    {
+        return ($this->gateway_data['test'] ?? false) === true;
+    }
+
+    /** Paid straight to Bakong; PayWay knows nothing about it. */
+    public function isBakong(): bool
+    {
+        return ($this->gateway_data['provider'] ?? null) === 'bakong';
+    }
+
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);

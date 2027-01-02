@@ -206,6 +206,29 @@ class OrderTest extends TestCase
         $this->getJson('/api/v1/orders')->assertOk()->assertJsonCount(0, 'data');
     }
 
+    public function test_orders_say_when_they_and_their_payment_changed(): void
+    {
+        $product = $this->product();
+        $cash = $this->postJson('/api/v1/orders', $this->checkout([['product_id' => $product->id, 'quantity' => 1]]))->json('data.id');
+        $online = $this->postJson('/api/v1/orders', $this->checkout([['product_id' => $product->id, 'quantity' => 1]]))->json('data.id');
+        $order = Order::findOrFail($online);
+        $order->payment()->create([
+            'user_id' => $order->user_id, 'transaction_id' => 'T1', 'idempotency_key' => 'k', 'fingerprint' => 'f',
+            'status' => 'paid', 'currency' => 'USD', 'expires_at' => now()->addMinutes(5), 'verified_at' => now()->addMinutes(2),
+        ]);
+        $this->travel(10)->minutes();
+        $order->update(['status' => Order::CONFIRMED, 'payment_status' => 'paid']);
+
+        $this->getJson("/api/v1/orders/{$online}")
+            ->assertOk()
+            ->assertJsonPath('data.placed_at', '2026-12-27T03:00:00+00:00')
+            ->assertJsonPath('data.payment.checked_at', '2026-12-27T03:02:00+00:00')
+            ->assertJsonPath('data.updated_at', '2026-12-27T03:10:00+00:00');
+        $this->getJson("/api/v1/orders/{$cash}")
+            ->assertOk()
+            ->assertJsonPath('data.payment.checked_at', null);
+    }
+
     public function test_listings_deleted_later_still_show_in_the_order(): void
     {
         $product = $this->product(['name' => 'Red chili']);

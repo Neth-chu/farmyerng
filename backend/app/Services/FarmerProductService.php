@@ -54,7 +54,7 @@ class FarmerProductService
                 ]);
 
                 foreach (array_values($photos) as $position => $photo) {
-                    $path = $photo->store("products/{$product->id}", ProductPhoto::DISK);
+                    $path = $photo->store("products/{$product->id}", ProductPhoto::disk());
                     if ($path === false) {
                         throw new \RuntimeException('Could not save a product photo.');
                     }
@@ -65,7 +65,7 @@ class FarmerProductService
                 return $product->load(['category', 'photos']);
             });
         } catch (Throwable $e) {
-            Storage::disk(ProductPhoto::DISK)->delete($stored);
+            Storage::disk(ProductPhoto::disk())->delete($stored);
             throw $e;
         }
     }
@@ -153,7 +153,7 @@ class FarmerProductService
 
                 $position = $product->photos()->max('position') ?? -1;
                 foreach (array_values($photos) as $photo) {
-                    $path = $photo->store("products/{$product->id}", ProductPhoto::DISK);
+                    $path = $photo->store("products/{$product->id}", ProductPhoto::disk());
                     if ($path === false) {
                         throw new \RuntimeException('Could not save a product photo.');
                     }
@@ -168,10 +168,10 @@ class FarmerProductService
                 }
             });
         } catch (Throwable $e) {
-            Storage::disk(ProductPhoto::DISK)->delete($stored);
+            Storage::disk(ProductPhoto::disk())->delete($stored);
             throw $e;
         }
-        Storage::disk(ProductPhoto::DISK)->delete($removed);
+        Storage::disk(ProductPhoto::disk())->delete($removed);
 
         return $product->refresh()->load(['category', 'photos']);
     }
@@ -181,7 +181,7 @@ class FarmerProductService
     {
         $paths = $product->photos()->pluck('path')->all();
         $product->delete();
-        Storage::disk(ProductPhoto::DISK)->delete($paths);
+        Storage::disk(ProductPhoto::disk())->delete($paths);
     }
 
     /** @return list<string> */

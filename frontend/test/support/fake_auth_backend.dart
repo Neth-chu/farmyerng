@@ -14,6 +14,9 @@ class FakeAuthBackend {
   final telegramCodeRequests = <String>[];
   final tokens = <String, String>{}; // token → email
   bool offline = false;
+
+  /// False like AUTH_OTP_REQUIRED=false: sign-up signs in without a code.
+  bool codesRequired = true;
   int _ids = 0;
 
   void addUser(
@@ -204,6 +207,9 @@ class FakeAuthBackend {
           body['password'],
           false,
         );
+        if (!codesRequired) {
+          return _signedIn(users[email]!, extra: {'is_new_user': true});
+        }
         _send(email, 'verify_email');
         return _json(201, {
           'message': 'We sent a 6-digit code to your email.',
@@ -283,6 +289,12 @@ class FakeAuthBackend {
           name: body['name'] as String,
           verified: false,
         );
+        if (!codesRequired) {
+          return _signedIn(
+            users['$phone@phone']!,
+            extra: {'is_new_user': true},
+          );
+        }
         _send(phone, 'verify_phone');
         return _json(201, {
           'phone': phone,

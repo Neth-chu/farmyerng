@@ -16,10 +16,23 @@ class AuthController extends Controller
 {
     public function __construct(private readonly AuthService $auth) {}
 
-    /** Creates the account and emails a code; the token comes from verify-otp. */
+    /**
+     * Creates the account and emails a code; the token comes from verify-otp.
+     * While codes are off (auth.otp.required) the token is in this answer.
+     */
     public function register(RegisterRequest $request): JsonResponse
     {
         $user = $this->auth->register($request->safe()->only(['name', 'email', 'password']));
+
+        if (! $this->auth->codesRequired()) {
+            return response()->json([
+                'message' => 'Your account is ready.',
+                'verification_required' => false,
+                'user' => new UserResource($user),
+                'token' => $this->auth->issueToken($user, $request->validated('device_name')),
+                'is_new_user' => true,
+            ], Response::HTTP_CREATED);
+        }
 
         return response()->json([
             'message' => 'We sent a 6-digit code to your email.',

@@ -84,15 +84,19 @@ class _RegisterScreenState extends State<RegisterScreen> {
     FocusScope.of(context).unfocus();
     setState(() => _loading = true);
     try {
-      final sent = await AuthApi.instance.register(
+      final result = await AuthApi.instance.register(
         name: _name.text.trim(),
         email: _email.text.trim(),
         password: _password.text,
       );
       if (!mounted) return;
+      if (result.session case final session?) {
+        await completeSignIn(context, session);
+        return;
+      }
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => OtpScreen.verifyEmail(sent: sent),
+          builder: (_) => OtpScreen.verifyEmail(sent: result.sent),
         ),
       );
     } on AuthApiException catch (e) {

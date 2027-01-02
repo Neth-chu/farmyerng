@@ -1,8 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../main.dart';
 import '../theme/brand.dart';
-import '../widgets/farmer_picture.dart';
 import '../widgets/auth/auth_controls.dart';
 import '../widgets/auth/auth_layout.dart';
 import '../widgets/fade_up.dart';
@@ -39,6 +40,15 @@ class ChooseAccountTypeScreen extends StatelessWidget {
     );
   }
 
+  void _farmer(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: FarmerSignInScreen.routeName),
+        builder: (_) => const FarmerSignInScreen(),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -48,79 +58,109 @@ class ChooseAccountTypeScreen extends StatelessWidget {
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 430),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: _LanguageButton(
-                      onTap: () => showComingSoon(context, 'Khmer'),
-                    ),
+            child: LayoutBuilder(
+              builder: (context, box) => SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                // Fills tall phones so the guest link sits at the bottom;
+                // short phones scroll.
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: math.max(0, box.maxHeight - 24),
                   ),
-                  const SizedBox(height: 16),
-                  const FadeUp(child: _Welcome()),
-                  const SizedBox(height: 16),
-                  _AccountCard(
-                    picture: const _MangoPicture(),
-                    title: 'Customer',
-                    description:
-                        'Buy fresh agricultural products directly from '
-                        'farmers.',
-                    action: 'Continue as Customer',
-                    onTap: () => _customer(context),
-                  ),
-                  const SizedBox(height: 16),
-                  _AccountCard(
-                    picture: const FarmerPicture(),
-                    title: 'Farmer',
-                    description:
-                        'Sell agricultural products and manage your farm '
-                        'business.',
-                    action: 'Continue as Farmer',
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        settings: const RouteSettings(
-                          name: FarmerSignInScreen.routeName,
-                        ),
-                        builder: (_) => const FarmerSignInScreen(),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _TopBar(
+                            onLanguage: () => showComingSoon(context, 'Khmer'),
+                          ),
+                          const SizedBox(height: 28),
+                          const FadeUp(child: _Heading()),
+                          const SizedBox(height: 24),
+                          FadeUp(
+                            begin: 0.05,
+                            end: 0.36,
+                            child: _AccountCard(
+                              color: AuthColors.tileMango,
+                              picture: const _BasketPicture(),
+                              title: 'Customer',
+                              description:
+                                  'Buy fresh agricultural products directly '
+                                  'from farmers.',
+                              action: 'Continue as Customer',
+                              onTap: () => _customer(context),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          FadeUp(
+                            begin: 0.1,
+                            end: 0.41,
+                            child: _AccountCard(
+                              color: AuthColors.tileFarmer,
+                              picture: Image.asset(
+                                'assets/images/accounts/farmer.png',
+                                fit: BoxFit.contain,
+                                excludeFromSemantics: true,
+                              ),
+                              title: 'Farmer',
+                              description:
+                                  'Sell agricultural products and manage your '
+                                  'farm business.',
+                              action: 'Continue as Farmer',
+                              onTap: () => _farmer(context),
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Already have an account? Choose its type, then sign in.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 18 / 13,
-                      color: AuthColors.muted,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    height: 44,
-                    child: TextButton(
-                      onPressed: () => enterApp(context),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AuthColors.linkStrong,
-                        textStyle: const TextStyle(
-                          fontFamily: Fonts.inter,
-                          fontSize: 14,
-                          height: 20 / 14,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 20),
+                        child: _GuestFooter(onBrowse: () => enterApp(context)),
                       ),
-                      child: const Text('Browse without an account'),
-                    ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Crest and name on the left, as on the sign-in screens; language right.
+class _TopBar extends StatelessWidget {
+  const _TopBar({required this.onLanguage});
+
+  final VoidCallback onLanguage;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Image.asset(
+          'assets/images/crest.png',
+          width: 37,
+          height: 37,
+          excludeFromSemantics: true,
+        ),
+        const SizedBox(width: 8),
+        const Expanded(
+          child: Text(
+            'FarmYerng',
+            style: TextStyle(
+              fontSize: 17,
+              height: 22 / 17,
+              fontWeight: FontWeight.w700,
+              color: AuthColors.heading,
+            ),
+          ),
+        ),
+        _LanguageButton(onTap: onLanguage),
+      ],
     );
   }
 }
@@ -173,42 +213,31 @@ class _LanguageButton extends StatelessWidget {
   }
 }
 
-class _Welcome extends StatelessWidget {
-  const _Welcome();
+class _Heading extends StatelessWidget {
+  const _Heading();
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    return const Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Image.asset(
-          'assets/images/logo.png',
-          width: 112,
-          height: 112,
-          // The logo has a white background; multiply blends it into the
-          // cream page as in the design.
-          color: AuthColors.background,
-          colorBlendMode: BlendMode.multiply,
-          semanticLabel: 'FarmYerng logo',
-        ),
-        const SizedBox(height: 8),
-        const Text(
+        Text(
           'Choose account type',
-          textAlign: TextAlign.center,
           style: TextStyle(
-            fontSize: 28,
-            height: 34 / 28,
+            fontSize: 32,
+            height: 38 / 32,
             fontWeight: FontWeight.w700,
-            color: AuthColors.label,
+            letterSpacing: -0.8,
+            color: AuthColors.heading,
           ),
         ),
-        const SizedBox(height: 8),
-        const Text(
+        SizedBox(height: 6),
+        Text(
           'How will you use FarmYerng?',
-          textAlign: TextAlign.center,
           style: TextStyle(
-            fontSize: 15,
-            height: 22 / 15,
-            color: AuthColors.muted,
+            fontSize: 16,
+            height: 24 / 16,
+            color: AuthColors.body,
           ),
         ),
       ],
@@ -216,9 +245,11 @@ class _Welcome extends StatelessWidget {
   }
 }
 
-/// White rounded card: picture, title and description, then a green button.
+/// Tinted card, tappable anywhere: text beside the picture, then the action
+/// on a green strip.
 class _AccountCard extends StatelessWidget {
   const _AccountCard({
+    required this.color,
     required this.picture,
     required this.title,
     required this.description,
@@ -226,6 +257,7 @@ class _AccountCard extends StatelessWidget {
     required this.onTap,
   });
 
+  final Color color;
   final Widget picture;
   final String title;
   final String description;
@@ -234,93 +266,149 @@ class _AccountCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AuthColors.cardBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+    return Semantics(
+      button: true,
+      child: Material(
+        color: color,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: const BorderSide(color: AuthColors.cardBorder),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(20),
-                child: SizedBox.square(dimension: 76, child: picture),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 14, 14),
+                child: Row(
                   children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 22,
-                        height: 28 / 22,
-                        fontWeight: FontWeight.w700,
-                        color: AuthColors.label,
+                    Expanded(
+                      flex: 5,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: const TextStyle(
+                              fontSize: 24,
+                              height: 30 / 24,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.4,
+                              color: AuthColors.heading,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            description,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              height: 22 / 15,
+                              color: AuthColors.body,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      description,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        height: 22 / 15,
-                        color: AuthColors.muted,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 4,
+                      child: AspectRatio(aspectRatio: 1, child: picture),
+                    ),
+                  ],
+                ),
+              ),
+              Ink(
+                color: AuthColors.primary,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 15,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        action,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          height: 22 / 16,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
                       ),
+                    ),
+                    const Icon(
+                      Icons.arrow_forward_rounded,
+                      size: 22,
+                      color: Colors.white,
                     ),
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          SizedBox(
-            height: 54,
-            child: FilledButton(
-              onPressed: onTap,
-              style: FilledButton.styleFrom(
-                backgroundColor: AuthColors.primary,
-                foregroundColor: Colors.white,
-                shape: const StadiumBorder(),
-                textStyle: const TextStyle(
-                  fontFamily: Fonts.inter,
-                  fontSize: 16,
-                  height: 22 / 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              child: Text(action),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Mango on a pale yellow tile. Products use emoji across the app.
-class _MangoPicture extends StatelessWidget {
-  const _MangoPicture();
-
-  @override
-  Widget build(BuildContext context) {
-    return const ColoredBox(
-      color: AuthColors.tileMango,
-      child: Center(
-        child: Text(
-          '🥭',
-          style: TextStyle(fontSize: 52, height: 1),
-          semanticsLabel: 'Mango',
         ),
       ),
     );
   }
 }
 
-/// Grower art on a soft green tile, zoomed to the head and shoulders as in
-/// the design (art spans 188.5% of the tile, offset −44.26% / −9%).
+/// The splash basket, enlarged to trim the empty margin around the art.
+class _BasketPicture extends StatelessWidget {
+  const _BasketPicture();
+
+  @override
+  Widget build(BuildContext context) {
+    return Transform.scale(
+      scale: 1.42,
+      child: Image.asset(
+        'assets/images/splash_basket.png',
+        fit: BoxFit.contain,
+        excludeFromSemantics: true,
+      ),
+    );
+  }
+}
+
+/// Sign-in hint and the way in without an account.
+class _GuestFooter extends StatelessWidget {
+  const _GuestFooter({required this.onBrowse});
+
+  final VoidCallback onBrowse;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Already have an account? Choose its type, then sign in.',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 13,
+            height: 18 / 13,
+            color: AuthColors.muted,
+          ),
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton(
+          onPressed: onBrowse,
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(52),
+            foregroundColor: AuthColors.linkStrong,
+            side: const BorderSide(color: AuthColors.border),
+            shape: const StadiumBorder(),
+            textStyle: const TextStyle(
+              fontFamily: Fonts.inter,
+              fontSize: 15,
+              height: 20 / 15,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          child: const Text('Browse without an account'),
+        ),
+      ],
+    );
+  }
+}

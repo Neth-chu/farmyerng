@@ -14,6 +14,7 @@ import '../widgets/seller/seller_form.dart' show SellerText;
 import '../widgets/round_back_button.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/summary_card.dart';
+import 'invoices/payment_success_screen.dart';
 import 'order_placed_screen.dart';
 import 'payway_payment_screen.dart';
 
@@ -274,7 +275,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _cart.clear();
       await Navigator.of(context).pushReplacement(
         MaterialPageRoute<void>(
-          builder: (_) => OrderPlacedScreen(order: placed, slot: _slot),
+          builder: (_) => placed.paymentMethod == PaymentMethod.cash
+              ? OrderPlacedScreen(order: placed, slot: _slot)
+              : PaymentSuccessScreen(order: placed),
         ),
         result: true,
       );
@@ -383,9 +386,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     const SizedBox(height: 20),
                     const Text('Choose way to pay', style: _heading),
                     const SizedBox(height: 10),
-                    for (final method in const [
+                    for (final method in [
+                      PaymentMethod.abaPay,
                       PaymentMethod.abaKhqr,
-                      PaymentMethod.bakongKhqr,
+                      // Hidden, not greyed out, while the server has it off.
+                      if (_available(PaymentMethod.bakongKhqr))
+                        PaymentMethod.bakongKhqr,
                       PaymentMethod.cash,
                     ]) ...[
                       _PaymentOption(

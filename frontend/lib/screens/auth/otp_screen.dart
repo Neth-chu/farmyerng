@@ -5,14 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/auth_api.dart';
-import '../../data/auth_session.dart';
 import '../../theme/brand.dart';
 import '../../widgets/auth/auth_controls.dart';
 import '../../widgets/auth/auth_fields.dart';
 import '../../widgets/auth/auth_flow.dart';
 import '../../widgets/auth/auth_layout.dart';
 import '../../widgets/auth/telegram_sign_in.dart' show LinkLauncher;
-import 'farmer_registration_success_screen.dart';
 import 'new_password_screen.dart';
 
 /// Figma "Auth 03 · Registration OTP" and "Auth 05 · Recovery OTP", for a
@@ -158,18 +156,7 @@ class _OtpScreenState extends State<OtpScreen> {
           _code.text,
         );
         if (!mounted) return;
-        final navigator = Navigator.of(context);
-        await AuthSession.instance.signIn(
-          token: result.token,
-          user: result.user,
-          remember: widget.remember,
-        );
-        navigator.pushAndRemoveUntil(
-          MaterialPageRoute<void>(
-            builder: (_) => const FarmerRegistrationSuccessScreen(),
-          ),
-          (_) => false,
-        );
+        await completeFarmerSignUp(context, result, remember: widget.remember);
       } else {
         final result = await AuthApi.instance.verifyEmail(email, _code.text);
         if (mounted) {

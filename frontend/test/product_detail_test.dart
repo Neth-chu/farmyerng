@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:farmyerng/data/auth_session.dart';
 import 'package:farmyerng/data/cart.dart';
 import 'package:farmyerng/data/catalog_api.dart';
+import 'package:farmyerng/data/favorites.dart';
 import 'package:farmyerng/main.dart';
 import 'package:farmyerng/screens/checkout_screen.dart';
 import 'package:farmyerng/screens/product_detail_screen.dart';
@@ -37,6 +38,7 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     CartStore.instance = CartStore();
+    FavoritesStore.instance = FavoritesStore();
     AuthSession.instance.store = MemoryTokenStore();
   });
 
@@ -200,6 +202,109 @@ void main() {
     await tester.tap(labelled('Photo 3'));
     await tester.pump();
     expect(find.text('3 of 3'), findsOneWidget);
+  });
+
+  /// The detail with the parts the API does not send yet.
+  Map<String, dynamic> reviewedJson() {
+    String ago(int days) =>
+        DateTime.now().subtract(Duration(days: days)).toIso8601String();
+    return {
+      ...productDetailJson(),
+      'distance_km': 3.2,
+      'storage': 'Cool, dry place',
+      'rating': 4.8,
+      'review_count': 24,
+      'reviews': [
+        {
+          'name': 'Sophea',
+          'rating': 5,
+          'comment': 'Very sweet and ripe.',
+          'created_at': ago(2),
+        },
+        {
+          'name': 'Vannak',
+          'rating': 4,
+          'comment': 'One was a little soft.',
+          'created_at': ago(7),
+        },
+        {'name': 'Dara', 'rating': 5, 'created_at': ago(60)},
+      ],
+    };
+  }
+
+  testWidgets('the heart saves the product on this phone', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'favorites_v1': ['9'],
+    });
+    await openDetail(tester, detailApi(productDetailJson()));
+
+    await tester.tap(labelled('Save Sweet mango to favorites'));
+    await tester.pumpAndSettle();
+    expect(FavoritesStore.instance.contains('1'), isTrue);
+
+    final reopened = FavoritesStore();
+    await reopened.load();
+    expect(reopened.contains('1'), isTrue);
+    expect(reopened.contains('9'), isTrue);
+
+    await tester.tap(labelled('Save Sweet mango to favorites'));
+    await tester.pumpAndSettle();
+    expect(FavoritesStore.instance.contains('1'), isFalse);
+  });
+
+  testWidgets('back and the heart stay on top while scrolling', (tester) async {
+    await openDetail(tester, detailApi(productDetailJson()));
+    final title = find.byKey(const ValueKey('header title'));
+    final back = tester.getRect(labelled('Back'));
+    final heart = tester.getRect(labelled('Save Sweet mango to favorites'));
+    final scroll = find.byType(SingleChildScrollView);
+    expect(title, findsNothing);
+
+    await tester.drag(scroll, const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(title, findsOneWidget);
+    expect(tester.getRect(labelled('Back')), back);
+    expect(tester.getRect(labelled('Save Sweet mango to favorites')), heart);
+    await tester.tap(labelled('Save Sweet mango to favorites'));
+    await tester.pumpAndSettle();
+    expect(FavoritesStore.instance.contains('1'), isTrue);
+
+    await tester.drag(scroll, const Offset(0, 2000));
+    await tester.pumpAndSettle();
+    expect(title, findsNothing);
+  });
+
+  testWidgets('no rating or reviews are shown without any', (tester) async {
+    await openDetail(tester, detailApi(productDetailJson()));
+    expect(find.text('Customer reviews', skipOffstage: false), findsNothing);
+    expect(find.textContaining('reviews)'), findsNothing);
+  });
+
+  testWidgets('shows the rating and customer reviews', (tester) async {
+    await openDetail(tester, detailApi(reviewedJson()));
+
+    for (final text in [
+      '4.8',
+      '(24 reviews)',
+      'Cool, dry place',
+      '3.2 km away',
+      'Sophea',
+      '2 days ago',
+      'Vannak',
+      '1 week ago',
+    ]) {
+      expect(find.text(text), findsOneWidget, reason: text);
+    }
+    expect(find.text('Dara'), findsNothing);
+
+    await tapText(tester, 'See all');
+    expect(find.text('Dara'), findsOneWidget);
+    expect(find.text('Show less'), findsOneWidget);
+  });
+
+  testWidgets('reviews fit a small phone', (tester) async {
+    await openDetail(tester, detailApi(reviewedJson()), size: smallPhone);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('fits a small phone', (tester) async {

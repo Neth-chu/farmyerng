@@ -16,7 +16,7 @@ class PaywayController extends Controller
 
     public function methods()
     {
-        return response()->json(['data' => ['methods' => $this->payway->enabled() ? PaywayService::METHODS : []]]);
+        return response()->json(['data' => ['methods' => $this->payway->methods()]]);
     }
 
     public function store(StartPaywayRequest $request)
@@ -29,6 +29,14 @@ class PaywayController extends Controller
         $payment = PaywayPayment::where('user_id', $request->user()->id)->findOrFail($payment);
 
         return new PaywayPaymentResource($this->payway->verify($payment));
+    }
+
+    /** Local test mode only. */
+    public function payTest(Request $request, int $payment)
+    {
+        $payment = PaywayPayment::where('user_id', $request->user()->id)->findOrFail($payment);
+
+        return new PaywayPaymentResource($this->payway->payTest($payment));
     }
 
     public function callback(PaywayCallbackRequest $request)

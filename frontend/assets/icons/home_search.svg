@@ -1,0 +1,14 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="15" height="15" viewBox="0 0 15 15" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Search icon" clip-path="url(#clip0_0_75)">
+<g id="Vector">
+<path d="M10.3125 10.3125L14.0625 14.0625Z" fill="black"/>
+<path d="M10.3125 10.3125L14.0625 14.0625" stroke-width="1.25" stroke-linecap="round" stroke="#6A6F65"/>
+</g>
+<path id="Vector_2" d="M11.5 6.375C11.5 9.20546 9.20546 11.5 6.375 11.5C3.54454 11.5 1.25 9.20546 1.25 6.375C1.25 3.54454 3.54454 1.25 6.375 1.25C9.20546 1.25 11.5 3.54454 11.5 6.375Z" stroke-width="1.25" stroke="#6A6F65"/>
+</g>
+<defs>
+<clipPath id="clip0_0_75">
+<rect width="15" height="15" fill="white"/>
+</clipPath>
+</defs>
+</svg>

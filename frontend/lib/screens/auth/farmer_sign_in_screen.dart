@@ -180,7 +180,7 @@ class _FarmerSignInScreenState extends State<FarmerSignInScreen> {
               ),
             ),
             const SizedBox(height: 10),
-            const AuthNote('Your FarmYerng account is protected.'),
+
             const SizedBox(height: 16),
             SwitchAccountType(
               prompt: 'Not a farmer?',

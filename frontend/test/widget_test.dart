@@ -3,11 +3,14 @@ import 'dart:convert';
 import 'package:farmyerng/data/catalog_api.dart';
 import 'package:farmyerng/main.dart';
 import 'package:farmyerng/screens/account_screen.dart';
+import 'package:farmyerng/screens/categories_screen.dart';
 import 'package:farmyerng/widgets/customer_nav_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+
+import 'support/test_setup.dart';
 
 /// Fake Laravel API returning the same JSON shape as /api/v1.
 CatalogApi fakeApi({bool fail = false}) {
@@ -112,7 +115,19 @@ Map<String, dynamic> productDetailJson({
 };
 
 void main() {
-  testWidgets('home screen shows API products and filters by search', (
+  testWidgets('pages do not stretch when pulled past the end', (tester) async {
+    // What Android does by default.
+    await tester.pumpWidget(MaterialApp(home: ListView()));
+    expect(find.byType(StretchingOverscrollIndicator), findsOneWidget);
+
+    usePhone(tester);
+    await tester.pumpWidget(FarmYerngApp(api: fakeApi()));
+    await tester.pumpAndSettle();
+    expect(find.byType(Scrollable), findsWidgets);
+    expect(find.byType(StretchingOverscrollIndicator), findsNothing);
+  });
+
+  testWidgets('home screen shows API products and opens Search', (
     tester,
   ) async {
     await tester.pumpWidget(FarmYerngApp(api: fakeApi()));
@@ -122,8 +137,10 @@ void main() {
     expect(find.text('Sweet mango'), findsOneWidget);
     expect(find.text('Fruits'), findsOneWidget);
 
+    await tester.tap(labelled('Search').first);
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'rice');
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(find.text('Jasmine rice'), findsOneWidget);
     expect(find.text('Sweet mango'), findsNothing);
@@ -148,7 +165,7 @@ void main() {
 
     await tester.tap(find.text('Categories').last);
     await tester.pumpAndSettle();
-    expect(find.text('Categories is coming soon.'), findsOneWidget);
+    expect(find.byType(CategoriesScreen), findsOneWidget);
 
     await tester.tap(find.text('Orders').last);
     await tester.pumpAndSettle();

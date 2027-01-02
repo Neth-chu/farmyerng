@@ -9,10 +9,12 @@ use App\Http\Controllers\Api\V1\FarmerController;
 use App\Http\Controllers\Api\V1\FarmerDashboardController;
 use App\Http\Controllers\Api\V1\FarmerProductController;
 use App\Http\Controllers\Api\V1\GoogleAuthController;
+use App\Http\Controllers\Api\V1\InvoiceController;
 use App\Http\Controllers\Api\V1\OrderController;
 use App\Http\Controllers\Api\V1\PasswordResetController;
 use App\Http\Controllers\Api\V1\PaywayController;
 use App\Http\Controllers\Api\V1\ProductController;
+use App\Http\Controllers\Api\V1\ProductReviewController;
 use App\Http\Controllers\Api\V1\TelegramAuthController;
 use App\Http\Controllers\Api\V1\TelegramWebhookController;
 use Illuminate\Support\Facades\Route;
@@ -29,6 +31,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
     Route::middleware(['auth:sanctum', 'throttle:60,1'])->group(function () {
         Route::post('payway/payments', [PaywayController::class, 'store']);
         Route::get('payway/payments/{payment}', [PaywayController::class, 'show'])->whereNumber('payment');
+        Route::post('payway/payments/{payment}/test-pay', [PaywayController::class, 'payTest'])->whereNumber('payment');
     });
 
     // Auth
@@ -86,6 +89,12 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('{order}', 'show')->whereNumber('order')->name('show');
     });
 
+    // Invoices: the customer's orders with their payment (signed in)
+    Route::middleware('auth:sanctum')->prefix('invoices')->name('invoices.')->controller(InvoiceController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('{order}', 'show')->whereNumber('order')->name('show');
+    });
+
     // Telegram bot updates (checked against TELEGRAM_WEBHOOK_SECRET)
     Route::post('telegram/webhook', TelegramWebhookController::class)->name('telegram.webhook');
 
@@ -99,5 +108,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
 
     Route::get('categories', [CategoryController::class, 'index'])->name('categories.index');
     Route::apiResource('products', ProductController::class)->only(['index', 'show']);
+    Route::get('products/{product}/reviews', [ProductReviewController::class, 'index'])->whereNumber('product')->name('products.reviews.index');
+    Route::post('products/{product}/reviews', [ProductReviewController::class, 'store'])->whereNumber('product')->middleware(['auth:sanctum', 'throttle:20,1'])->name('products.reviews.store');
     Route::apiResource('farmers', FarmerController::class)->only(['index', 'show']);
 });

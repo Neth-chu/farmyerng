@@ -8,6 +8,7 @@ import '../theme/brand.dart';
 import '../widgets/auth/auth_controls.dart';
 import '../widgets/round_back_button.dart';
 import '../widgets/summary_card.dart';
+import 'invoices/invoice_screen.dart';
 import 'orders_screen.dart';
 
 const _cardTitle = TextStyle(
@@ -30,6 +31,7 @@ class OrderDetailsScreen extends StatefulWidget {
 
 class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   late CustomerOrder _order = widget.order;
+  bool _openingInvoice = false;
 
   Future<void> _refresh() async {
     final token = AuthSession.instance.token;
@@ -45,13 +47,36 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
     }
   }
 
+  Future<void> _viewInvoice() async {
+    final token = AuthSession.instance.token;
+    if (token == null || _openingInvoice) return;
+    setState(() => _openingInvoice = true);
+    try {
+      final invoice = await OrderApi.instance.invoice(token, _order.id);
+      if (!mounted) return;
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => InvoiceScreen(invoice: invoice),
+        ),
+      );
+    } on FormApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _openingInvoice = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final o = _order;
     return Scaffold(
       backgroundColor: Brand.cream,
       body: SafeArea(
-        child: Center(
+        child: Align(
+          alignment: Alignment.topCenter,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 600),
             child: RefreshIndicator(
@@ -63,31 +88,38 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Align(
-                      alignment: Alignment.centerLeft,
-                      child: RoundBackButton(label: 'Back to my orders'),
+                    Row(
+                      children: [
+                        const RoundBackButton(label: 'Back to my orders'),
+                        const SizedBox(width: Spacing.three),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Order details',
+                                style: TextStyle(
+                                  fontSize: 24,
+                                  height: 1.25,
+                                  fontWeight: FontWeight.w700,
+                                  color: SellerColors.text,
+                                ),
+                              ),
+                              const SizedBox(height: Spacing.one),
+                              Text(
+                                o.number,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  height: 1.4,
+                                  color: SellerColors.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'Order details',
-                      style: TextStyle(
-                        fontSize: 35,
-                        height: 42 / 35,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -1.2,
-                        color: SellerColors.text,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      o.number,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        height: 22 / 15,
-                        color: SellerColors.muted,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: Spacing.four),
                     _Progress(order: o),
                     const SizedBox(height: 16),
                     _Products(order: o),
@@ -96,7 +128,8 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                       GreenButton(
                         label: 'View invoice',
                         height: 54,
-                        onPressed: () => showComingSoon(context, 'Invoices'),
+                        loading: _openingInvoice,
+                        onPressed: _viewInvoice,
                       ),
                       const SizedBox(height: 16),
                     ],
@@ -106,7 +139,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                       color: SellerColors.greenText,
                       onTap: () => showComingSoon(context, 'Chat with farmers'),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: Spacing.two),
                     _LinkButton(
                       icon: 'orders_report',
                       label: 'Report a problem',
@@ -182,11 +215,41 @@ class _Progress extends StatelessWidget {
     if (order.status == OrderStatus.cancelled) {
       return const _Card(
         children: [
-          Text('Delivery progress', style: _cardTitle),
-          SizedBox(height: 14),
-          Text(
-            'This order was cancelled.',
-            style: TextStyle(fontSize: 15, color: SellerColors.error),
+          Row(
+            children: [
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: SellerColors.softError,
+                  shape: BoxShape.circle,
+                ),
+                child: Padding(
+                  padding: EdgeInsets.all(Spacing.two),
+                  child: Icon(
+                    Icons.close_rounded,
+                    size: 22,
+                    color: SellerColors.error,
+                  ),
+                ),
+              ),
+              SizedBox(width: Spacing.three),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Order cancelled', style: _cardTitle),
+                    SizedBox(height: Spacing.one),
+                    Text(
+                      'This order was cancelled.',
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 1.5,
+                        color: SellerColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       );
@@ -434,29 +497,30 @@ class _LinkButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(22),
-      child: SizedBox(
-        height: 44,
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            SvgPicture.asset('assets/icons/$icon.svg', width: 18, height: 18),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                label,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 14,
-                  height: 20 / 14,
-                  fontWeight: FontWeight.w600,
-                  color: color,
-                ),
-              ),
-            ),
-          ],
+    return OutlinedButton.icon(
+      onPressed: onTap,
+      icon: SvgPicture.asset(
+        'assets/icons/$icon.svg',
+        width: 18,
+        height: 18,
+        colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+      ),
+      label: Text(label, textAlign: TextAlign.center),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: color,
+        backgroundColor: Brand.card,
+        minimumSize: const Size.fromHeight(52),
+        padding: const EdgeInsets.symmetric(
+          horizontal: Spacing.three,
+          vertical: Spacing.two,
+        ),
+        side: const BorderSide(color: SellerColors.border),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        textStyle: const TextStyle(
+          fontFamily: Fonts.inter,
+          fontSize: 14,
+          height: 1.4,
+          fontWeight: FontWeight.w600,
         ),
       ),
     );

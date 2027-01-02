@@ -5,10 +5,11 @@ import '../data/auth_session.dart';
 import '../data/farmer_api.dart' show FormApiException;
 import '../data/order_api.dart';
 import '../theme/brand.dart';
-import '../widgets/auth/auth_controls.dart';
+import '../widgets/message_card.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/summary_card.dart';
 import 'choose_account_screen.dart';
+import 'invoices/invoice_history_screen.dart';
 import 'order_details_screen.dart';
 
 const _months = [
@@ -139,7 +140,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     final List<Widget> body;
     if (!signedIn) {
       body = [
-        _Message(
+        MessageCard(
           emoji: '🧾',
           title: 'Sign in to see your orders',
           text: 'Your orders and their delivery progress show here.',
@@ -153,7 +154,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       ];
     } else if (orders == null && _error != null) {
       body = [
-        _Message(
+        MessageCard(
           emoji: '📡',
           title: 'Could not load your orders',
           text: _error!,
@@ -168,7 +169,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       body = const [_OrdersSkeleton()];
     } else if (orders.isEmpty) {
       body = [
-        _Message(
+        MessageCard(
           emoji: '🧺',
           title: 'No orders yet',
           text: 'Your orders show here after checkout.',
@@ -296,7 +297,7 @@ class _InvoiceHistoryLink extends StatelessWidget {
       borderRadius: BorderRadius.circular(17),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => showComingSoon(context, 'Invoice history'),
+        onTap: () => InvoiceHistoryScreen.open(context),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Row(
@@ -333,10 +334,18 @@ class _InvoiceHistoryLink extends StatelessWidget {
 
 /// Emoji on the product's colour (the app's stand-in for product photos).
 class OrderThumb extends StatelessWidget {
-  const OrderThumb({super.key, required this.line, this.size = 56});
+  const OrderThumb({
+    super.key,
+    required this.line,
+    this.size = 56,
+    this.radius,
+  });
 
   final OrderLine? line;
   final double size;
+
+  /// Defaults to 12, or 10 for small ones.
+  final double? radius;
 
   @override
   Widget build(BuildContext context) {
@@ -346,7 +355,7 @@ class OrderThumb extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: line?.tint ?? SellerColors.softGreen,
-        borderRadius: BorderRadius.circular(size > 50 ? 12 : 10),
+        borderRadius: BorderRadius.circular(radius ?? (size > 50 ? 12 : 10)),
       ),
       child: Text(line?.emoji ?? '🧺', style: TextStyle(fontSize: size * 0.55)),
     );
@@ -499,60 +508,6 @@ class _OrderCard extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// Signed out, empty or failed: an emoji, a title, a line and a button.
-class _Message extends StatelessWidget {
-  const _Message({
-    required this.emoji,
-    required this.title,
-    required this.text,
-    this.action,
-    this.onAction,
-  });
-
-  final String emoji;
-  final String title;
-  final String text;
-  final String? action;
-  final VoidCallback? onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 32, 20, 24),
-      decoration: BoxDecoration(
-        color: Brand.card,
-        border: Border.all(color: SellerColors.border),
-        borderRadius: BorderRadius.circular(17),
-      ),
-      child: Column(
-        children: [
-          Text(emoji, style: const TextStyle(fontSize: 48)),
-          const SizedBox(height: 12),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w700,
-              color: SellerColors.text,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            text,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 15, color: SellerColors.muted),
-          ),
-          if (action != null && onAction != null) ...[
-            const SizedBox(height: 20),
-            GreenButton(label: action!, onPressed: onAction),
-          ],
-        ],
       ),
     );
   }

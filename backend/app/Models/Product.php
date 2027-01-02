@@ -88,13 +88,29 @@ class Product extends Model
         return $this->hasMany(ProductPhoto::class)->orderBy('position');
     }
 
-    /** Listings customers may see: published, or scheduled and due. */
+    /** @return HasMany<Review, $this> */
+    public function reviews(): HasMany
+    {
+        return $this->hasMany(Review::class);
+    }
+
+    /** @return HasMany<OrderItem, $this> */
+    public function orderItems(): HasMany
+    {
+        return $this->hasMany(OrderItem::class);
+    }
+
+    /**
+     * Listings customers may see: published, or scheduled and due, from a
+     * real farm (see Farmer::real).
+     */
     #[Scope]
     protected function published(Builder $query): void
     {
         $query->where(fn (Builder $q) => $q
             ->where('status', self::PUBLISHED)
-            ->orWhere(fn (Builder $s) => $s->where('status', self::SCHEDULED)->where('publish_at', '<=', now())));
+            ->orWhere(fn (Builder $s) => $s->where('status', self::SCHEDULED)->where('publish_at', '<=', now())))
+            ->whereHas('farmer', fn (Builder $f) => $f->real());
     }
 
     #[Scope]
@@ -107,6 +123,18 @@ class Product extends Model
     protected function inCategory(Builder $query, ?string $slug): void
     {
         $query->when($slug && $slug !== 'all', fn (Builder $q) => $q->whereRelation('category', 'slug', $slug));
+    }
+
+    /** Only products someone ordered, the most ordered first. Cancelled orders don't count. */
+    #[Scope]
+    protected function popular(Builder $query): void
+    {
+        $counted = fn (Builder $q) => $q->whereRelation('order', 'status', '!=', Order::CANCELLED);
+
+        $query
+            ->whereHas('orderItems', $counted)
+            ->withCount(['orderItems as orders_count' => $counted])
+            ->orderByDesc('orders_count');
     }
 
     /** Matches the product name or the farm's name. */

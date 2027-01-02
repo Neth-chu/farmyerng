@@ -94,6 +94,9 @@ return [
 
     // Six-digit email codes (verify account, reset password).
     'otp' => [
+        // false: new accounts are signed in without a code. Development only;
+        // password reset always needs its code.
+        'required' => (bool) env('AUTH_OTP_REQUIRED', true),
         'ttl' => (int) env('AUTH_OTP_TTL', 5), // minutes a code is valid
         'resend_after' => (int) env('AUTH_OTP_RESEND_AFTER', 60), // seconds between sends
         'max_attempts' => (int) env('AUTH_OTP_MAX_ATTEMPTS', 5), // wrong guesses per code

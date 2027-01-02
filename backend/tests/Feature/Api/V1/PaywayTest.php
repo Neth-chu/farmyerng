@@ -9,6 +9,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -80,7 +81,8 @@ class PaywayTest extends TestCase
         $payment = PaywayPayment::sole();
         Http::assertSent(function (Request $request) use ($payment) {
             $signed = $request['req_time'].'shop'.$payment->transaction_id.'3.00'.'purchase'.'abapay_khqr'
-                .base64_encode('https://api.test/api/payway/callback').'USD'.'6'.'template3_color';
+                .base64_encode('https://api.test/api/payway/callback')
+                .base64_encode('{"android_scheme":"farmyerng://payment-return","ios_scheme":"farmyerng://payment-return"}').'USD'.'6'.'template3_color';
 
             return $request['hash'] === base64_encode(hash_hmac('sha512', $signed, 'secret', true));
         });
@@ -155,6 +157,28 @@ class PaywayTest extends TestCase
         $this->assertTrue($this->mango->is_available);
     }
 
+    public function test_an_outage_says_no_qr_was_made_and_logs_why(): void
+    {
+        Log::spy();
+        $this->down = true;
+
+        $this->start()->assertStatus(503)->assertJsonPath('message', fn (string $message) => str_contains($message, 'no QR was created')
+            && str_contains($message, 'cash on delivery'));
+
+        Log::shouldHaveReceived('warning')->once()
+            ->with('PayWay did not answer', ['endpoint' => 'generate-qr', 'reason' => 'HTTP 502']);
+    }
+
+    public function test_a_retry_after_an_outage_shows_the_qr_for_the_same_order(): void
+    {
+        $this->down = true;
+        $this->start()->assertStatus(503);
+
+        $this->down = false;
+        $this->start()->assertCreated()->assertJsonPath('data.qr_image', 'data:image/png;base64,AA==');
+        $this->assertDatabaseCount('orders', 1);
+    }
+
     public function test_payments_the_customer_could_have_paid_keep_stock_during_an_outage(): void
     {
         foreach (['aba_khqr', 'card'] as $i => $method) {
@@ -184,6 +208,18 @@ class PaywayTest extends TestCase
         $this->assertSame('paid', PaywayPayment::sole()->status);
     }
 
+    public function test_aba_pay_gets_the_link_that_opens_aba_mobile(): void
+    {
+        $this->qr += ['app_store' => 'https://apps.apple.com/aba', 'play_store' => 'https://play.google.com/aba'];
+
+        $this->start(['payment_method' => 'aba_pay'])->assertCreated()
+            ->assertJsonPath('data.method', 'aba_pay')
+            ->assertJsonPath('data.aba_deeplink', 'abamobilebank://pay')
+            ->assertJsonPath('data.aba_app_store', 'https://apps.apple.com/aba')
+            ->assertJsonPath('data.aba_play_store', 'https://play.google.com/aba');
+        Http::assertSent(fn (Request $request) => $request['payment_option'] === 'abapay_khqr');
+    }
+
     public function test_cards_open_a_signed_hosted_page(): void
     {
         $url = $this->start(['payment_method' => 'card'])->assertJsonPath('data.qr_image', null)->json('data.checkout_url');
@@ -199,6 +235,82 @@ class PaywayTest extends TestCase
     {
         $this->qr = ['status' => ['code' => '1', 'message' => 'Wrong hash']];
         $this->start()->assertUnprocessable()->assertJsonValidationErrors('payment');
+    }
+
+    private function useTestMode(): void
+    {
+        $this->app['env'] = 'local';
+        config(['payway.test_mode' => true]);
+    }
+
+    public function test_local_test_mode_pays_a_sample_qr_without_payway(): void
+    {
+        $this->useTestMode();
+        $id = $this->start()->assertCreated()
+            ->assertJsonPath('data.is_test', true)
+            ->assertJsonPath('data.checkout_url', null)
+            ->assertJsonPath('data.aba_deeplink', null)
+            ->json('data.id');
+        $this->assertStringStartsWith('data:image/png;base64,iVBOR', PaywayPayment::sole()->gateway_data['qrImage']);
+        $this->getJson("/api/v1/payway/payments/{$id}")->assertJsonPath('data.status', 'pending');
+
+        $this->postJson("/api/v1/payway/payments/{$id}/test-pay")->assertOk()
+            ->assertJsonPath('data.status', 'paid')
+            ->assertJsonPath('data.order.status', 'placed')
+            ->assertJsonPath('data.order.payment.status', 'paid');
+        $this->postJson("/api/v1/payway/payments/{$id}/test-pay")->assertOk();
+        Http::assertNothingSent();
+    }
+
+    public function test_aba_pay_uses_the_sample_qr_in_test_mode(): void
+    {
+        $this->useTestMode();
+
+        $this->start(['payment_method' => 'aba_pay'])->assertCreated()
+            ->assertJsonPath('data.is_test', true)
+            ->assertJsonPath('data.aba_deeplink', null);
+        Http::assertNothingSent();
+    }
+
+    public function test_an_unpaid_sample_payment_expires_even_after_test_mode_is_off(): void
+    {
+        $this->useTestMode();
+        $id = $this->start()->json('data.id');
+        config(['payway.test_mode' => false]);
+
+        $this->postJson("/api/v1/payway/payments/{$id}/test-pay")->assertNotFound();
+        $this->travel(9)->minutes();
+        $this->artisan('payway:reconcile')->assertSuccessful();
+
+        $this->assertSame('expired', PaywayPayment::sole()->status);
+        $this->assertSame(2.0, (float) $this->mango->fresh()->stock_quantity);
+        Http::assertNothingSent();
+    }
+
+    public function test_test_mode_is_ignored_when_deployed_or_live(): void
+    {
+        foreach ([['production', 'https://checkout-sandbox.payway.com.kh'], ['local', 'https://checkout.payway.com.kh']] as $i => [$env, $url]) {
+            $this->mango->refresh()->update(['stock_quantity' => 2, 'is_available' => true, 'availability' => 'available']);
+            $this->app['env'] = $env;
+            config(['payway.test_mode' => true, 'payway.base_url' => $url]);
+
+            $id = $this->start(['idempotency_key' => "guarded-attempt-0{$i}", 'delivery_slot' => $i ? 'tomorrow' : 'today'])
+                ->assertCreated()->assertJsonPath('data.is_test', false)->json('data.id');
+            $this->postJson("/api/v1/payway/payments/{$id}/test-pay")->assertNotFound();
+        }
+    }
+
+    public function test_test_mode_cannot_pay_real_or_other_peoples_payments(): void
+    {
+        $real = $this->start()->json('data.id');
+        $this->useTestMode();
+        $this->postJson("/api/v1/payway/payments/{$real}/test-pay")->assertNotFound();
+        $this->assertSame('pending', PaywayPayment::sole()->status);
+
+        $this->mango->refresh()->update(['stock_quantity' => 2, 'is_available' => true, 'availability' => 'available']);
+        $sample = $this->start(['idempotency_key' => 'sample-attempt-01', 'delivery_slot' => 'tomorrow'])->json('data.id');
+        Sanctum::actingAs(User::factory()->create());
+        $this->postJson("/api/v1/payway/payments/{$sample}/test-pay")->assertNotFound();
     }
 
     public function test_payments_are_private_and_need_payway_on(): void

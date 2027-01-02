@@ -11,7 +11,7 @@ import 'farmer_sign_in_screen.dart';
 import 'otp_screen.dart';
 
 /// Figma "Farmer · Auth 01 · Register": name, phone and password, then an
-/// SMS code.
+/// SMS code when the server asks for one.
 class FarmerRegisterScreen extends StatefulWidget {
   const FarmerRegisterScreen({super.key});
 
@@ -86,15 +86,19 @@ class _FarmerRegisterScreenState extends State<FarmerRegisterScreen> {
     FocusScope.of(context).unfocus();
     setState(() => _loading = true);
     try {
-      final sent = await AuthApi.instance.farmerRegister(
+      final result = await AuthApi.instance.farmerRegister(
         name: _name.text.trim(),
         phone: _callingCode.international(_phone.text),
         password: _password.text,
       );
       if (!mounted) return;
+      if (result.session case final session?) {
+        await completeFarmerSignUp(context, session);
+        return;
+      }
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => OtpScreen.verifyPhone(sent: sent),
+          builder: (_) => OtpScreen.verifyPhone(sent: result.sent),
         ),
       );
     } on AuthApiException catch (e) {

@@ -9,10 +9,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
 import 'cart.dart';
 import 'farmer_api.dart' show FormApiException;
+import 'invoice.dart';
 
 /// Ways to pay listed at checkout. Cash is always there; the others go
 /// through ABA PayWay when the server offers them (PaywayApi.methods).
 enum PaymentMethod {
+  abaPay('aba_pay', 'ABA PAY', 'Opens ABA Mobile to pay', logo: 'aba'),
   abaKhqr(
     'aba_khqr',
     'ABA KHQR',
@@ -123,6 +125,7 @@ class PlacedOrder {
     required this.addressLine,
     required this.paymentMethod,
     required this.total,
+    this.id,
   });
 
   factory PlacedOrder.fromJson(Map<String, dynamic> json) {
@@ -136,8 +139,11 @@ class PlacedOrder {
           PaymentMethod.values.where((m) => m.code == method).firstOrNull ??
           PaymentMethod.cash,
       total: (json['total'] as num?)?.toDouble() ?? 0,
+      id: json['id'] as int?,
     );
   }
+
+  final int? id;
 
   /// ORD-20261227-001
   final String number;
@@ -177,6 +183,9 @@ class OrderLine {
     this.emoji,
     this.tint,
     this.farm,
+    this.productId,
+    this.unitPrice = 0,
+    this.category,
   });
 
   factory OrderLine.fromJson(Map<String, dynamic> json) => OrderLine(
@@ -187,6 +196,9 @@ class OrderLine {
     emoji: json['emoji'] as String?,
     tint: _color(json['tint']),
     farm: json['farm'] as String?,
+    productId: json['product_id']?.toString(),
+    unitPrice: (json['unit_price'] as num?)?.toDouble() ?? 0,
+    category: json['category'] as String?,
   );
 
   final String name;
@@ -198,6 +210,13 @@ class OrderLine {
   /// The listing's card colour; null once the listing is deleted.
   final Color? tint;
   final String? farm;
+
+  /// Null once the listing is deleted.
+  final String? productId;
+  final double unitPrice;
+
+  /// Only sent with invoices.
+  final String? category;
 
   /// "2 kg", "2 bunches", "1 piece"
   String get amount {
@@ -235,6 +254,8 @@ class CustomerOrder {
     required this.deliveryFee,
     required this.total,
     this.placedAt,
+    this.updatedAt,
+    this.paymentCheckedAt,
   });
 
   factory CustomerOrder.fromJson(Map<String, dynamic> json) {
@@ -265,6 +286,10 @@ class CustomerOrder {
       deliveryFee: (json['delivery_fee'] as num?)?.toDouble() ?? 0,
       total: (json['total'] as num?)?.toDouble() ?? 0,
       placedAt: DateTime.tryParse('${json['placed_at']}')?.toLocal(),
+      updatedAt: DateTime.tryParse('${json['updated_at']}')?.toLocal(),
+      paymentCheckedAt: DateTime.tryParse(
+        '${payment['checked_at']}',
+      )?.toLocal(),
     );
   }
 
@@ -282,6 +307,12 @@ class CustomerOrder {
   final double deliveryFee;
   final double total;
   final DateTime? placedAt;
+
+  /// When the status last moved.
+  final DateTime? updatedAt;
+
+  /// When the online payment was last checked; null for cash.
+  final DateTime? paymentCheckedAt;
 
   /// "Sweet mango + 2 more"
   String get title {
@@ -323,6 +354,28 @@ class OrderApi {
       throw const FormApiException('Unexpected response from the server.');
     }
     return CustomerOrder.fromJson(data);
+  }
+
+  /// GET /api/v1/invoices: the customer's payments, newest first. Also those
+  /// that are not finished, which [orders] leaves out.
+  Future<List<Invoice>> invoices(String token) async {
+    final data = (await _get(token, 'invoices'))['data'];
+    if (data is! List) {
+      throw const FormApiException('Unexpected response from the server.');
+    }
+    return [
+      for (final o in data.whereType<Map<String, dynamic>>())
+        Invoice.fromJson(o),
+    ];
+  }
+
+  /// GET /api/v1/invoices/{order id}
+  Future<Invoice> invoice(String token, int orderId) async {
+    final data = (await _get(token, 'invoices/$orderId'))['data'];
+    if (data is! Map<String, dynamic>) {
+      throw const FormApiException('Unexpected response from the server.');
+    }
+    return Invoice.fromJson(data);
   }
 
   Future<Map<String, dynamic>> _get(String token, String path) async {

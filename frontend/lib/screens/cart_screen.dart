@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 import '../data/auth_session.dart';
 import '../data/cart.dart';
 import '../theme/brand.dart';
+import '../widgets/page_heading.dart';
+import '../widgets/product_card.dart';
 import '../widgets/summary_card.dart';
 import 'checkout_screen.dart';
 import 'choose_account_screen.dart';
@@ -38,12 +39,16 @@ class CartScreen extends StatelessWidget {
                   24 + MediaQuery.paddingOf(context).bottom,
                 ),
                 children: [
-                  const _Heading(),
+                  const PageHeading(
+                    title: 'Cart',
+                    subtitle: 'Check your fresh picks before checkout.',
+                    icon: 'cart_badge',
+                  ),
                   const SizedBox(height: 23),
                   if (store.isEmpty)
                     _Empty(onShop: onShop)
                   else ...[
-                    _ItemsHeading(count: store.count),
+                    ItemsHeading(title: 'Your items', count: store.count),
                     const SizedBox(height: 13),
                     for (final (i, line) in store.lines.indexed) ...[
                       _CartItem(
@@ -119,96 +124,6 @@ class CartScreen extends StatelessWidget {
   }
 }
 
-class _Heading extends StatelessWidget {
-  const _Heading();
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        const Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Cart',
-                style: TextStyle(
-                  fontSize: 35,
-                  height: 42 / 35,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -1.2,
-                  color: SellerColors.text,
-                ),
-              ),
-              SizedBox(height: 6),
-              Text(
-                'Check your fresh picks before checkout.',
-                style: TextStyle(
-                  fontSize: 15,
-                  height: 22 / 15,
-                  color: SellerColors.muted,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 12),
-        Container(
-          width: 50,
-          height: 50,
-          alignment: Alignment.center,
-          decoration: const BoxDecoration(
-            color: CustomerNavColors.selected,
-            shape: BoxShape.circle,
-          ),
-          child: SvgPicture.asset('assets/icons/cart_badge.svg'),
-        ),
-      ],
-    );
-  }
-}
-
-class _ItemsHeading extends StatelessWidget {
-  const _ItemsHeading({required this.count});
-
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        const Expanded(
-          child: Text(
-            'Your items',
-            style: TextStyle(
-              fontSize: 20,
-              height: 26 / 20,
-              fontWeight: FontWeight.w700,
-              color: SellerColors.text,
-            ),
-          ),
-        ),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-          decoration: BoxDecoration(
-            color: CustomerNavColors.selected,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Text(
-            count == 1 ? '1 item' : '$count items',
-            style: const TextStyle(
-              fontSize: 12,
-              height: 16 / 12,
-              fontWeight: FontWeight.w600,
-              color: SellerColors.greenText,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 class _CartItem extends StatelessWidget {
   const _CartItem({required this.line, required this.onChange});
 
@@ -231,12 +146,12 @@ class _CartItem extends StatelessWidget {
             Container(
               width: 74,
               height: 74,
-              alignment: Alignment.center,
+              clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
                 color: p.tint,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Text(p.emoji, style: const TextStyle(fontSize: 40)),
+              child: ProductPicture(product: p, emojiSize: 46),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -354,7 +269,7 @@ class _Stepper extends StatelessWidget {
                 symbol,
                 style: TextStyle(
                   fontSize: 21,
-                  height: 1,
+                  height: 1.21,
                   fontWeight: FontWeight.w700,
                   color: text,
                 ),

@@ -68,6 +68,13 @@ routes/api.php            all endpoints, versioned under /api/v1
 tests/Feature/Api/V1/     endpoint tests
 ```
 
+Product photos: with `PRODUCT_PHOTO_DISK=supabase` they go to the public
+Supabase Storage bucket `product-photos` (fill in the `SUPABASE_*` values).
+With `public` they stay on this machine and need `php artisan storage:link`.
+
+Customers only see products from signed-up farmers;
+`CATALOG_SHOW_SAMPLES=true` adds the seeded sample farms.
+
 Adding a feature: migration → model → FormRequest → Resource → controller → route → feature test.
 
 ## Endpoints (`/api/v1`)
@@ -79,8 +86,10 @@ Adding a feature: migration → model → FormRequest → Resource → controlle
 | GET | `/auth/me` | Bearer | current user |
 | POST | `/auth/logout` | Bearer | revokes the token |
 | GET | `/categories` | – | |
-| GET | `/products` | – | `?category=fruits&search=mango&per_page=20` |
-| GET | `/products/{id}` | – | |
+| GET | `/products` | – | `?category=fruits&search=mango&per_page=20`; `sort=popular` lists only ordered products, most ordered first |
+| GET | `/products/{id}` | – | includes `rating`, `review_count` and the latest 20 `reviews` |
+| GET | `/products/{id}/reviews` | – | newest first, 20 per page |
+| POST | `/products/{id}/reviews` | Bearer | `rating` 1–5, optional `comment`; only after delivery, a second one replaces the first |
 | GET | `/farmers` | – | sorted by rating |
 | GET | `/farmers/{id}` | – | includes the farmer's products |
 

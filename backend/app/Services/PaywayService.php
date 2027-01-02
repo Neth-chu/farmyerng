@@ -17,10 +17,55 @@ class PaywayService
 {
     public const METHODS = ['aba_khqr', 'bakong_khqr', 'card', 'aba_pay', 'wechat', 'alipay'];
 
+    /** Paid with a QR or the ABA Mobile link, so nothing opens before PayWay answers. */
+    private const QR_METHODS = ['aba_khqr', 'bakong_khqr', 'aba_pay'];
+
+    /** ABA Mobile's way back to the app; the app's manifest accepts this link. */
+    private const RETURN_LINK = 'farmyerng://payment-return';
+
+    public function __construct(private readonly BakongService $bakong) {}
+
+    /** The ways to pay online that work with the current settings. */
+    public function methods(): array
+    {
+        return array_values(array_filter(self::METHODS, fn (string $method) => $method === 'bakong_khqr'
+            ? config('bakong.offered') && ($this->enabled() || $this->bakong->enabled())
+            : $this->enabled()));
+    }
+
     public function enabled(): bool
     {
         return config('payway.enabled') && config('payway.api_key') && config('payway.merchant_id')
             && config('payway.currency') === 'USD';
+    }
+
+    /**
+     * Sample ABA KHQR payments, for when the PayWay sandbox is down. Never on
+     * a deployed server or with the live PayWay host.
+     */
+    public function testMode(): bool
+    {
+        return config('payway.test_mode') && app()->environment('local')
+            && rtrim((string) config('payway.base_url'), '/') === 'https://checkout-sandbox.payway.com.kh';
+    }
+
+    /** Marks a sample payment as paid. Real payments are paid only when PayWay says so. */
+    public function payTest(PaywayPayment $payment): PaywayPayment
+    {
+        abort_unless($this->testMode(), 404);
+
+        return DB::transaction(function () use ($payment) {
+            $payment = PaywayPayment::with('order')->lockForUpdate()->findOrFail($payment->id);
+            abort_unless($payment->isTest(), 404);
+            if ($payment->status === 'paid') {
+                return $payment;
+            }
+            abort_unless($payment->status === 'pending' && $payment->expires_at->isFuture(), 409, 'This test payment has expired. Return to checkout to try again.');
+            $payment->update(['status' => 'paid', 'verified_at' => now()]);
+            $payment->order->update(['status' => Order::PLACED, 'payment_status' => 'paid']);
+
+            return $payment;
+        });
     }
 
     private function baseUrl(): string
@@ -33,7 +78,7 @@ class PaywayService
 
     public function start(User $user, array $data): PaywayPayment
     {
-        abort_unless($this->enabled(), 503, 'Online payments are unavailable. Please choose cash on delivery.');
+        abort_unless(in_array($data['payment_method'], $this->methods(), true), 503, 'Online payments are unavailable. Please choose cash on delivery.');
         $key = $data['idempotency_key'];
         unset($data['idempotency_key']);
         $fingerprint = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
@@ -71,7 +116,14 @@ class PaywayService
             if ($payment->gateway_data !== null || $payment->status !== 'pending' || $payment->expires_at->isPast()) {
                 return $payment;
             }
-            if (in_array($payment->order->payment_method, ['aba_khqr', 'bakong_khqr'], true)) {
+            if ($this->testMode() && in_array($payment->order->payment_method, ['aba_khqr', 'aba_pay'], true)) {
+                $payment->gateway_data = [
+                    'test' => true,
+                    'qrImage' => 'data:image/png;base64,'.base64_encode(file_get_contents(resource_path('payway/test-qr.png'))),
+                ];
+            } elseif ($payment->order->payment_method === 'bakong_khqr' && $this->bakong->enabled()) {
+                $payment->gateway_data = $this->bakong->qr($payment);
+            } elseif (in_array($payment->order->payment_method, self::QR_METHODS, true)) {
                 $fields = $this->qrFields($payment);
                 $response = $this->post('generate-qr', $fields);
                 if (! in_array((string) data_get($response, 'status.code'), ['0', '00'], true)
@@ -80,7 +132,7 @@ class PaywayService
                     Log::warning('PayWay refused a QR', ['payment' => $payment->id, 'code' => data_get($response, 'status.code'), 'message' => data_get($response, 'status.message')]);
                     throw ValidationException::withMessages(['payment' => 'PayWay could not create the QR. Check merchant access or retry this payment.']);
                 }
-                $payment->gateway_data = array_intersect_key($response, array_flip(['qrImage', 'qrString', 'abapay_deeplink']));
+                $payment->gateway_data = array_intersect_key($response, array_flip(['qrImage', 'qrString', 'abapay_deeplink', 'app_store', 'play_store']));
             } else {
                 $payment->gateway_data = ['hosted' => true];
             }
@@ -113,6 +165,7 @@ class PaywayService
         $fields = $this->common($payment) + [
             'purchase_type' => 'purchase', 'payment_option' => 'abapay_khqr',
             'callback_url' => base64_encode(config('payway.callback_url')),
+            'return_deeplink' => base64_encode(json_encode(['android_scheme' => self::RETURN_LINK, 'ios_scheme' => self::RETURN_LINK], JSON_UNESCAPED_SLASHES)),
             'qr_image_template' => config('payway.qr_template'),
         ];
         $fields['hash'] = $this->sign($fields, explode(' ', 'req_time merchant_id tran_id amount items first_name last_name email phone purchase_type payment_option callback_url return_deeplink currency custom_fields return_params payout lifetime qr_image_template credit_narration debit_narration'));
@@ -122,6 +175,7 @@ class PaywayService
 
     public function hosted(PaywayPayment $payment): array
     {
+        abort_if($payment->isTest() || $payment->isBakong(), 404);
         abort_unless($payment->status === 'pending' && $payment->expires_at->isFuture(), 410, 'This payment has expired or completed. Return to FarmYerng.');
         $fields = $this->common($payment) + [
             'type' => 'purchase',
@@ -146,20 +200,25 @@ class PaywayService
             if ($response->successful() && is_array($response->json())) {
                 return $response->json();
             }
+            $reason = 'HTTP '.$response->status();
         } catch (ConnectionException) {
-            // Never log credentials, signed payloads or provider bodies.
+            $reason = 'no connection or timed out';
         }
-        abort(503, 'PayWay is temporarily unavailable. Please check payment status again.');
+        // The reason only: never credentials, signed payloads or provider bodies.
+        Log::warning('PayWay did not answer', ['endpoint' => $endpoint, 'reason' => $reason]);
+        abort(503, $endpoint === 'generate-qr'
+            ? 'ABA PayWay is not responding, so no QR was created and you were not charged. Try again later or choose cash on delivery.'
+            : 'PayWay is temporarily unavailable. Please check payment status again.');
     }
 
     /**
-     * An expired KHQR payment without a QR: PayWay never gave us one, so the
-     * customer had nothing to pay with. Hosted payments always ask PayWay.
+     * An expired KHQR payment without a real QR: PayWay never gave us one, so
+     * the customer had nothing to pay with. Hosted payments always ask PayWay.
      */
     private function neverShown(PaywayPayment $payment): bool
     {
-        return $payment->gateway_data === null
-            && in_array($payment->order->payment_method, ['aba_khqr', 'bakong_khqr'], true)
+        return ($payment->gateway_data === null || $payment->isTest())
+            && in_array($payment->order->payment_method, self::QR_METHODS, true)
             && $payment->expires_at->copy()->addMinutes(2)->isPast();
     }
 
@@ -206,6 +265,19 @@ class PaywayService
         if ($this->neverShown($payment)) {
             return $this->giveUp($payment);
         }
+        // PayWay has never heard of a sample payment.
+        if ($payment->isTest()) {
+            return $payment;
+        }
+        if ($payment->isBakong()) {
+            $transaction = $this->bakong->transaction($payment);
+
+            return $this->settle($payment,
+                approved: $transaction !== null,
+                matches: $transaction !== null && $this->bakong->matches($payment, $transaction),
+                closed: $payment->expires_at->copy()->addMinutes(2)->isPast() ? 'expired' : null,
+            );
+        }
         $fields = ['req_time' => now('UTC')->format('YmdHis'), 'merchant_id' => config('payway.merchant_id'), 'tran_id' => $payment->transaction_id];
         $fields['hash'] = $this->sign($fields, ['req_time', 'merchant_id', 'tran_id']);
         $response = $this->post('check-transaction-2', $fields);
@@ -217,23 +289,32 @@ class PaywayService
         $expired = $payment->expires_at->copy()->addMinutes(2)->isPast();
         $terminal = in_array($code, ['0', '00'], true) && in_array($data['payment_status'] ?? '', ['DECLINED', 'CANCELLED'], true);
         $unpaidExpired = $expired && ($code === '6' || (in_array($code, ['0', '00'], true) && ($data['payment_status'] ?? '') === 'PENDING'));
+        $matches = isset($data['original_amount'], $data['payment_amount'], $data['payment_currency'])
+            && strtoupper($data['payment_currency']) === $payment->currency
+            && number_format((float) $data['original_amount'], 2, '.', '') === $payment->order->total
+            && number_format((float) $data['payment_amount'], 2, '.', '') === $payment->order->total
+            && (float) ($data['refund_amount'] ?? 0) === 0.0;
 
-        return DB::transaction(function () use ($payment, $data, $approved, $terminal, $unpaidExpired) {
+        return $this->settle($payment, $approved, $matches, $terminal ? 'failed' : ($unpaidExpired ? 'expired' : null));
+    }
+
+    /**
+     * Records what the provider said. $matches: the right amount reached the
+     * right place. $closed: how an unpaid payment ended, or null to keep waiting.
+     */
+    private function settle(PaywayPayment $payment, bool $approved, bool $matches, ?string $closed): PaywayPayment
+    {
+        return DB::transaction(function () use ($payment, $approved, $matches, $closed) {
             $payment = PaywayPayment::with('order.items')->lockForUpdate()->findOrFail($payment->id);
             if (in_array($payment->status, ['paid', 'review'], true)) {
                 return $payment;
             }
             $payment->verified_at = now();
             if ($approved) {
-                $matches = isset($data['original_amount'], $data['payment_amount'], $data['payment_currency'])
-                    && strtoupper($data['payment_currency']) === $payment->currency
-                    && number_format((float) $data['original_amount'], 2, '.', '') === $payment->order->total
-                    && number_format((float) $data['payment_amount'], 2, '.', '') === $payment->order->total
-                    && (float) ($data['refund_amount'] ?? 0) === 0.0;
                 $payment->status = $matches && ! $payment->stock_released ? 'paid' : 'review';
                 $payment->order->update(['status' => $payment->status === 'paid' ? Order::PLACED : 'payment_review', 'payment_status' => $payment->status === 'paid' ? 'paid' : 'review']);
-            } elseif (($terminal || $unpaidExpired) && ! $payment->stock_released) {
-                $this->release($payment, $terminal ? 'failed' : 'expired');
+            } elseif ($closed !== null && ! $payment->stock_released) {
+                $this->release($payment, $closed);
             }
             $payment->save();
 

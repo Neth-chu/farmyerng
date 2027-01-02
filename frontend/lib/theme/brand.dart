@@ -98,7 +98,12 @@ abstract final class CustomerNavColors {
   static const fadeBottom = Color(0xDBFFFCF5);
 }
 
-/// Font families bundled in assets/fonts.
+/// Home screen (Figma "Fresh market").
+abstract final class HomeColors {
+  /// "MANGO SEASON" on the green banner.
+  static const bannerLabel = Color(0xFFFFF4D0);
+}
+
 /// Checkout and "Order placed" (Figma "Checkout · Ways to pay").
 abstract final class CheckoutColors {
   /// Selected option outline, radio and "Change".
@@ -113,6 +118,7 @@ abstract final class CheckoutColors {
   static const dim = Color(0x8C21291E);
 }
 
+/// Font families bundled in assets/fonts.
 abstract final class Fonts {
   static const inter = 'Inter';
   static const bayon = 'Bayon';
@@ -127,6 +133,19 @@ abstract final class Spacing {
   static const double four = 24;
   static const double five = 32;
   static const double six = 64;
+}
+
+/// [theme] with the Figma text metrics: Inter's own line height and no added
+/// letter spacing, where Material would use 1.43 and 0.25.
+ThemeData designText(ThemeData theme) {
+  TextStyle? plain(TextStyle? s) => s?.copyWith(height: 1.21, letterSpacing: 0);
+  final text = theme.textTheme;
+  return theme.copyWith(
+    textTheme: text.copyWith(
+      bodyLarge: plain(text.bodyLarge),
+      bodyMedium: plain(text.bodyMedium),
+    ),
+  );
 }
 
 const double maxContentWidth = 800;

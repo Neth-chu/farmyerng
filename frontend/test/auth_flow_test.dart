@@ -70,6 +70,17 @@ void main() {
       expect(await AuthSession.instance.store.read(), isNotNull);
     });
 
+    testWidgets('without codes, sign-up opens the shop', (tester) async {
+      backend.codesRequired = false;
+      await pumpScreen(tester, const RegisterScreen());
+      await fillRegister(tester);
+
+      expect(find.text('Verify Your Email'), findsNothing);
+      expect(onShop(), isTrue);
+      expect(find.text('Welcome to FarmYerng, Dara Sok!'), findsOneWidget);
+      expect(await AuthSession.instance.store.read(), isNotNull);
+    });
+
     testWidgets('existing email shows the server message', (tester) async {
       backend.addUser('dara@gmail.com', 'Fresh2026!');
       await pumpScreen(tester, const RegisterScreen());
@@ -173,7 +184,7 @@ void main() {
       await tapText(tester, 'Sign In');
 
       expect(onShop(), isTrue);
-      expect(find.text('Hello, Dara 👋'), findsOneWidget);
+      expect(AuthSession.instance.user!.name, 'Dara Sok');
       expect(await AuthSession.instance.store.read(), isNotNull);
     });
 
@@ -260,8 +271,8 @@ void main() {
       expect(find.text('dara@gmail.com'), findsOneWidget);
       expect(find.text('DS'), findsWidgets);
 
-      await tapText(tester, 'Log Out');
-      await tapText(tester, 'Log Out'); // confirm
+      await tapText(tester, 'Log out');
+      await tapText(tester, 'Log out'); // confirm
 
       expect(find.byType(ChooseAccountTypeScreen), findsOneWidget);
       expect(AuthSession.instance.isSignedIn, isFalse);
@@ -448,6 +459,16 @@ void main() {
       await tapText(tester, 'Go to dashboard');
       expect(find.byType(FarmerHomeScreen), findsOneWidget);
       expect(find.text('Upload new product'), findsOneWidget);
+    });
+
+    testWidgets('without codes, the account is ready at once', (tester) async {
+      backend.codesRequired = false;
+      await pumpScreen(tester, const FarmerRegisterScreen());
+      await fillRegister(tester);
+
+      expect(find.text('Verify Your Phone Number'), findsNothing);
+      expect(find.text('Farm Account Created!'), findsOneWidget);
+      expect(AuthSession.instance.user!.isFarmer, isTrue);
     });
 
     testWidgets('fields are checked before sending', (tester) async {

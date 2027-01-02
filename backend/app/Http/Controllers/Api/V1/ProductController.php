@@ -11,7 +11,7 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 class ProductController extends Controller
 {
-    /** GET /api/v1/products?category=fruits&search=mango */
+    /** GET /api/v1/products?category=fruits&search=mango&sort=popular */
     public function index(ProductIndexRequest $request): AnonymousResourceCollection
     {
         $products = Product::query()
@@ -20,6 +20,7 @@ class ProductController extends Controller
             ->available()
             ->inCategory($request->validated('category'))
             ->search($request->validated('search'))
+            ->when($request->validated('sort') === 'popular', fn ($q) => $q->popular())
             ->latest('id')
             ->paginate($request->integer('per_page', 20))
             ->withQueryString();
@@ -32,6 +33,11 @@ class ProductController extends Controller
     {
         abort_unless(Product::query()->published()->whereKey($product->id)->exists(), 404);
 
-        return new ProductDetailResource($product->load(['category', 'farmer', 'photos']));
+        $product
+            ->load(['category', 'farmer', 'photos', 'reviews' => fn ($q) => $q->with('user')->latest('id')->limit(20)])
+            ->loadCount('reviews')
+            ->loadAvg('reviews', 'rating');
+
+        return new ProductDetailResource($product);
     }
 }

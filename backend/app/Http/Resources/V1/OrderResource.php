@@ -18,6 +18,8 @@ class OrderResource extends JsonResource
             'payment' => [
                 'method' => $this->payment_method,
                 'status' => $this->payment_status,
+                // When the online payment was last checked; null for cash.
+                'checked_at' => $this->whenLoaded('payment', fn () => ($this->payment->verified_at ?? $this->payment->updated_at)?->toIso8601String()),
             ],
             'address' => [
                 'label' => $this->address_label,
@@ -44,6 +46,8 @@ class OrderResource extends JsonResource
             'delivery_fee' => (float) $this->delivery_fee,
             'total' => (float) $this->total,
             'placed_at' => $this->created_at?->toIso8601String(),
+            // When the status last moved.
+            'updated_at' => $this->updated_at?->toIso8601String(),
         ];
     }
 }

@@ -25,7 +25,8 @@ class AuthService
     ) {}
 
     /**
-     * Creates an unverified account and emails it a verification code.
+     * Creates an unverified account and emails it a verification code
+     * (no code while auth.otp.required is off).
      *
      * @param  array{name: string, email: string, password: string}  $data
      */
@@ -34,7 +35,9 @@ class AuthService
         // If the email can't be sent, don't leave a half-made account behind.
         return DB::transaction(function () use ($data) {
             $user = User::create($data);
-            $this->otps->send($user, EmailOtp::VERIFY_EMAIL);
+            if ($this->codesRequired()) {
+                $this->otps->send($user, EmailOtp::VERIFY_EMAIL);
+            }
 
             return $user;
         });
@@ -55,7 +58,7 @@ class AuthService
             ]);
         }
 
-        if (! $user->hasVerifiedEmail()) {
+        if ($this->codesRequired() && ! $user->hasVerifiedEmail()) {
             // Send a code now so the app can go straight to the code screen.
             if ($this->otps->secondsUntilResend($email, EmailOtp::VERIFY_EMAIL) === 0) {
                 $this->otps->send($user, EmailOtp::VERIFY_EMAIL);
@@ -100,7 +103,7 @@ class AuthService
             );
         }
 
-        if ($user->phone_verified_at === null) {
+        if ($this->codesRequired() && $user->phone_verified_at === null) {
             // Text a code now so the app can go straight to the code screen.
             if ($this->phoneOtps->secondsUntilResend($phone, PhoneOtp::VERIFY_PHONE) === 0) {
                 $this->phoneOtps->send($user, PhoneOtp::VERIFY_PHONE);
@@ -121,7 +124,8 @@ class AuthService
      * Creates a farmer account with an unverified phone and a farm profile,
      * then texts a code. Signing up again with a number that was never
      * verified replaces those details, so an abandoned sign-up does not
-     * block the number.
+     * block the number. That needs the code as proof, so an account that
+     * was ever signed in, or any while codes are off, is never replaced.
      *
      * @param  array{name: string, phone: string, password: string}  $data
      *
@@ -133,7 +137,14 @@ class AuthService
         return DB::transaction(function () use ($data) {
             $user = User::where('phone', $data['phone'])->first();
 
-            if ($user && ($user->phone_verified_at !== null || ! $user->isFarmer())) {
+            $abandoned = $user
+                && $this->codesRequired()
+                && $user->phone_verified_at === null
+                && $user->isFarmer()
+                && $user->tokens()->doesntExist()
+                && $user->farmer->products()->doesntExist();
+
+            if ($user && ! $abandoned) {
                 throw ValidationException::withMessages([
                     'phone' => 'An account with this phone number already exists. Sign in instead.',
                 ]);
@@ -143,7 +154,9 @@ class AuthService
             $user->fill($data)->save();
             $user->farmer()->firstOrCreate([], ['name' => $data['name']])->update(['name' => $data['name']]);
 
-            $this->phoneOtps->send($user, PhoneOtp::VERIFY_PHONE);
+            if ($this->codesRequired()) {
+                $this->phoneOtps->send($user, PhoneOtp::VERIFY_PHONE);
+            }
 
             return $user;
         });
@@ -301,6 +314,12 @@ class AuthService
             $user->save();
             $user->tokens()->delete();
         });
+    }
+
+    /** Whether new accounts must confirm their email or phone with a code. */
+    public function codesRequired(): bool
+    {
+        return (bool) config('auth.otp.required');
     }
 
     public function logout(User $user): void

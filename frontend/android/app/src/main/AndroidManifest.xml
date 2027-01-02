@@ -34,6 +34,13 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="farmyerng" android:host="telegram-signed-in"/>
             </intent-filter>
+            <!-- farmyerng://payment-return: ABA Mobile comes back here after paying. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="farmyerng" android:host="payment-return"/>
+            </intent-filter>
             <!-- The link only reopens the app; don't let Flutter push it as a route. -->
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
         </activity>

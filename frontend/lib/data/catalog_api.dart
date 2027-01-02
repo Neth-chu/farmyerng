@@ -14,6 +14,11 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+/// The product was removed or is no longer listed.
+class ProductGoneException extends ApiException {
+  const ProductGoneException() : super('This product is no longer for sale.');
+}
+
 /// Everything the home screen needs, loaded together.
 class Catalog {
   const Catalog({
@@ -49,7 +54,36 @@ class CatalogApi {
     );
   }
 
-  /// Product categories, for the farmer upload form.
+  /// The products for sale, newest first.
+  Future<List<Product>> fetchProducts() async => (await _getList('products', {
+    'per_page': '100',
+  })).map(Product.fromJson).toList();
+
+  /// The most ordered products; empty while nobody has ordered.
+  Future<List<Product>> fetchPopular() async => (await _getList('products', {
+    'sort': 'popular',
+    'per_page': '4',
+  })).map(Product.fromJson).toList();
+
+  /// The products with these [ids], in that order, for the Favorite screen.
+  /// Products no longer for sale are left out.
+  Future<List<Product>> fetchProductsById(List<String> ids) async {
+    if (ids.isEmpty) return const [];
+    final listed = {for (final p in await fetchProducts()) p.id: p};
+    final found = await Future.wait(
+      ids.map((id) async {
+        if (listed[id] case final product?) return product;
+        try {
+          return (await fetchProduct(id)).product;
+        } on ProductGoneException {
+          return null;
+        }
+      }),
+    );
+    return found.nonNulls.toList();
+  }
+
+  /// Product categories.
   Future<List<Category>> fetchCategories() async =>
       (await _getList('categories')).map(Category.fromJson).toList();
 
@@ -71,7 +105,7 @@ class CatalogApi {
       );
     }
     if (res.statusCode == 404) {
-      throw const ApiException('This product is no longer for sale.');
+      throw const ProductGoneException();
     }
     if (res.statusCode != 200) {
       throw ApiException('Server error (${res.statusCode}).');

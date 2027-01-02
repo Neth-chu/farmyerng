@@ -157,7 +157,7 @@ class _SignInScreenState extends State<SignInScreen> {
               onTap: () => _push(const RegisterScreen()),
             ),
             const SizedBox(height: 10),
-            const AuthNote('Your FarmYerng account is protected.'),
+
             const SizedBox(height: 16),
             SwitchAccountType(
               onTap: () => ChooseAccountTypeScreen.open(context),

@@ -1,0 +1,10 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Notifications">
+<rect x="0.5" y="0.5" width="47" height="47" rx="23.5" fill="white"/>
+<rect x="0.5" y="0.5" width="47" height="47" rx="23.5" stroke="#E9E7DA"/>
+<g id="Icon">
+<path id="Glyph" d="M22.3333 30.6667C22.4796 30.9858 22.7144 31.2562 23.0098 31.4458C23.3053 31.6354 23.6489 31.7362 24 31.7362C24.3511 31.7362 24.6947 31.6354 24.9902 31.4458C25.2856 31.2562 25.5204 30.9858 25.6667 30.6667M19 21.5C19 20.1739 19.5268 18.9021 20.4645 17.9645C21.4021 17.0268 22.6739 16.5 24 16.5C25.3261 16.5 26.5979 17.0268 27.5355 17.9645C28.4732 18.9021 29 20.1739 29 21.5C29 26.5 31.0833 27.75 31.0833 27.75H16.9167C16.9167 27.75 19 26.5 19 21.5Z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="#21291E"/>
+</g>
+<circle id="Unread" cx="34" cy="10" r="4" fill="#A63229" stroke-width="2" stroke="white"/>
+</g>
+</svg>

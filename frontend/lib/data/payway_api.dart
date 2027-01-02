@@ -22,6 +22,13 @@ class PaywayPayment {
     this.abaDeeplink,
     this.checkoutUrl,
     this.order,
+    this.isTest = false,
+    this.isBakong = false,
+    this.isAbaPay = false,
+    this.abaAppStore,
+    this.abaPlayStore,
+    this.qrString,
+    this.merchantName,
   });
   factory PaywayPayment.fromJson(Map<String, dynamic> json) => PaywayPayment(
     id: (json['id'] as num).toInt(),
@@ -32,6 +39,13 @@ class PaywayPayment {
     qrImage: json['qr_image'] as String?,
     abaDeeplink: json['aba_deeplink'] as String?,
     checkoutUrl: json['checkout_url'] as String?,
+    isTest: json['is_test'] == true,
+    isBakong: json['provider'] == 'bakong',
+    isAbaPay: json['method'] == PaymentMethod.abaPay.code,
+    abaAppStore: json['aba_app_store'] as String?,
+    abaPlayStore: json['aba_play_store'] as String?,
+    qrString: json['qr_string'] as String?,
+    merchantName: json['merchant_name'] as String?,
     order: json['order'] is Map<String, dynamic>
         ? PlacedOrder.fromJson(json['order'])
         : null,
@@ -42,6 +56,24 @@ class PaywayPayment {
   final DateTime expiresAt;
   final String? qrImage, abaDeeplink, checkoutUrl;
   final PlacedOrder? order;
+
+  /// A sample payment from the backend's local test mode; no money moves.
+  final bool isTest;
+
+  /// Paid straight to Bakong, so there is no PayWay checkout to open.
+  final bool isBakong;
+
+  /// The customer chose ABA PAY, so ABA Mobile opens by itself.
+  final bool isAbaPay;
+
+  /// Where to get ABA Mobile when it is not on this phone.
+  final String? abaAppStore, abaPlayStore;
+
+  /// KHQR text to draw when the provider sends no picture.
+  final String? qrString;
+
+  /// Who the bank app will show as the receiver.
+  final String? merchantName;
   bool get paid => status == 'paid' && order != null;
   bool get terminal => ['paid', 'failed', 'expired', 'review'].contains(status);
 }
@@ -103,6 +135,11 @@ class PaywayApi {
 
   Future<PaywayPayment> check(int id) async =>
       PaywayPayment.fromJson(await _request('payway/payments/$id'));
+
+  /// Marks a sample payment as paid. The server refuses it for real ones.
+  Future<PaywayPayment> payTest(int id) async => PaywayPayment.fromJson(
+    await _request('payway/payments/$id/test-pay', body: const {}),
+  );
 
   Future<void> finishAttempt() async {
     final prefs = await SharedPreferences.getInstance();

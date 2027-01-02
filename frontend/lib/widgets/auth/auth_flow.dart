@@ -5,6 +5,7 @@ import '../../data/auth_session.dart';
 import '../../data/catalog_api.dart' show ApiException;
 import '../../data/google_auth.dart';
 import '../../main.dart';
+import '../../screens/auth/farmer_registration_success_screen.dart';
 import '../../screens/choose_account_screen.dart';
 import '../../theme/brand.dart';
 
@@ -30,6 +31,26 @@ Future<void> completeSignIn(
             : 'Welcome back, ${result.user.name}!',
       ),
     ),
+  );
+}
+
+/// Saves a new farmer's session and shows "Farm Account Created!".
+Future<void> completeFarmerSignUp(
+  BuildContext context,
+  AuthResult result, {
+  bool remember = true,
+}) async {
+  final navigator = Navigator.of(context);
+  await AuthSession.instance.signIn(
+    token: result.token,
+    user: result.user,
+    remember: remember,
+  );
+  navigator.pushAndRemoveUntil(
+    MaterialPageRoute<void>(
+      builder: (_) => const FarmerRegistrationSuccessScreen(),
+    ),
+    (_) => false,
   );
 }
 

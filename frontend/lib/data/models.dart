@@ -127,6 +127,10 @@ class ProductDetail {
     this.farmPickup = false,
     this.pickupLocation,
     this.farmProvince,
+    this.storage,
+    this.rating,
+    this.reviewCount = 0,
+    this.reviews = const [],
   });
 
   factory ProductDetail.fromJson(Map<String, dynamic> json) {
@@ -164,6 +168,13 @@ class ProductDetail {
       farmPickup: json['farm_pickup'] as bool? ?? false,
       pickupLocation: text('pickup_location'),
       farmProvince: text('farm_province'),
+      storage: text('storage'),
+      rating: json['rating'] == null ? null : _toDouble(json['rating']),
+      reviewCount: (json['review_count'] as num?)?.toInt() ?? 0,
+      reviews: [
+        for (final r in json['reviews'] as List? ?? const [])
+          if (r is Map<String, dynamic>) ProductReview.fromJson(r),
+      ],
     );
   }
 
@@ -195,8 +206,41 @@ class ProductDetail {
   final String? pickupLocation;
   final String? farmProvince;
 
+  /// Not provided by the API yet, like [rating], [reviewCount] and
+  /// [reviews]; the screen hides what is missing.
+  final String? storage;
+
+  /// Average stars out of 5; null before the first review.
+  final double? rating;
+  final int reviewCount;
+  final List<ProductReview> reviews;
+
   bool get inStock =>
       isAvailable && (stockQuantity == null || stockQuantity! > 0);
+}
+
+/// One customer's review of a product.
+class ProductReview {
+  const ProductReview({
+    required this.name,
+    required this.rating,
+    this.comment = '',
+    this.createdAt,
+  });
+
+  factory ProductReview.fromJson(Map<String, dynamic> json) => ProductReview(
+    name: json['name'] as String? ?? '',
+    rating: _toDouble(json['rating']).round().clamp(0, 5),
+    comment: json['comment'] as String? ?? '',
+    createdAt: DateTime.tryParse('${json['created_at']}'),
+  );
+
+  final String name;
+
+  /// Whole stars, 0 to 5.
+  final int rating;
+  final String comment;
+  final DateTime? createdAt;
 }
 
 class Farmer {

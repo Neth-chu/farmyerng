@@ -6,6 +6,9 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../theme/brand.dart';
 
+const _selectionDuration = Duration(milliseconds: 280);
+const _selectionCurve = Curves.easeInOutCubic;
+
 enum CustomerTab {
   home('Home'),
   categories('Categories'),
@@ -15,6 +18,15 @@ enum CustomerTab {
 
   const CustomerTab(this.label);
   final String label;
+}
+
+/// Set by [openTab]; AppTabs shows the tab and clears it.
+final requestedTab = ValueNotifier<CustomerTab?>(null);
+
+/// Closes the pages above the customer app and shows [tab].
+void openTab(BuildContext context, CustomerTab tab) {
+  requestedTab.value = tab;
+  Navigator.of(context).popUntil((route) => route.isFirst);
 }
 
 /// Figma "Customer navigation": a floating pill over a soft fade, which
@@ -48,7 +60,9 @@ class CustomerNavBar extends StatelessWidget {
           heightFactor: 1,
           child: TweenAnimationBuilder<double>(
             tween: Tween(begin: 0, end: 1),
-            duration: const Duration(milliseconds: 320),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 320),
             curve: Curves.easeOut,
             builder: (context, t, child) => Opacity(
               opacity: 0.55 + 0.45 * t,
@@ -103,17 +117,56 @@ class _Pill extends StatelessWidget {
               borderRadius: radius,
               border: Border.all(color: CustomerNavColors.pillBorder, width: 2),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+            child: Stack(
+              alignment: Alignment.center,
               children: [
-                for (final tab in CustomerTab.values)
-                  Flexible(
-                    child: _Tab(
-                      tab: tab,
-                      selected: tab == selected,
-                      onTap: () => onSelect(tab),
+                Positioned.fill(
+                  top: 2,
+                  bottom: 2,
+                  child: IgnorePointer(
+                    child: AnimatedOpacity(
+                      opacity: selected == null ? 0 : 1,
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : _selectionDuration,
+                      child: AnimatedAlign(
+                        alignment: Alignment(
+                          -1 +
+                              2 *
+                                  (selected?.index ?? 0) /
+                                  (CustomerTab.values.length - 1),
+                          0,
+                        ),
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : _selectionDuration,
+                        curve: _selectionCurve,
+                        child: FractionallySizedBox(
+                          widthFactor: 1 / CustomerTab.values.length,
+                          heightFactor: 1,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: CustomerNavColors.selected,
+                              borderRadius: BorderRadius.circular(28),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
+                ),
+                Row(
+                  children: [
+                    for (final tab in CustomerTab.values)
+                      Expanded(
+                        child: _Tab(
+                          tab: tab,
+                          selected: tab == selected,
+                          onTap: () => onSelect(tab),
+                        ),
+                      ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -132,7 +185,9 @@ class _Tab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final icon = 'customer_nav_${tab.name}${selected ? '_on' : ''}';
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : _selectionDuration;
     return Semantics(
       button: true,
       selected: selected,
@@ -141,19 +196,29 @@ class _Tab extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOut,
-          width: 72,
+        child: SizedBox(
           height: 54,
-          decoration: BoxDecoration(
-            color: selected ? CustomerNavColors.selected : Colors.transparent,
-            borderRadius: BorderRadius.circular(28),
-          ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              SvgPicture.asset('assets/icons/$icon.svg', width: 21, height: 21),
+              SizedBox.square(
+                dimension: 21,
+                child: Stack(
+                  children: [
+                    for (final active in [false, true])
+                      AnimatedOpacity(
+                        opacity: selected == active ? 1 : 0,
+                        duration: duration,
+                        curve: _selectionCurve,
+                        child: SvgPicture.asset(
+                          'assets/icons/customer_nav_${tab.name}${active ? '_on' : ''}.svg',
+                          width: 21,
+                          height: 21,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
               const SizedBox(height: 5),
               FittedBox(
                 fit: BoxFit.scaleDown,

@@ -13,6 +13,35 @@ abstract interface class GoogleIdTokenSource {
   Future<void> signOut();
 }
 
+/// Android reports some failures as "canceled", such as an app whose package
+/// name and SHA-1 are not registered in Google Cloud. Only the description
+/// tells them apart: "[16] Account reauth failed."
+bool _isReauthFailure(GoogleSignInException e) =>
+    e.code == GoogleSignInExceptionCode.canceled &&
+    (e.description ?? '').toLowerCase().contains('reauth failed');
+
+/// True when the person closed the account picker themselves.
+@visibleForTesting
+bool isGoogleCancellation(GoogleSignInException e) =>
+    e.code == GoogleSignInExceptionCode.canceled && !_isReauthFailure(e);
+
+/// What to tell the person when Google sign-in fails.
+@visibleForTesting
+String googleErrorMessage(GoogleSignInException e) {
+  if (_isReauthFailure(e)) {
+    return 'Google couldn’t sign you in to this app. Please try again later '
+        'or use another way to sign in.';
+  }
+  return switch (e.code) {
+    GoogleSignInExceptionCode.clientConfigurationError ||
+    GoogleSignInExceptionCode.providerConfigurationError =>
+      'Google sign-in is not configured correctly for this app.',
+    GoogleSignInExceptionCode.interrupted =>
+      'Google sign-in was interrupted. Please try again.',
+    _ => 'Google sign-in failed. Check your connection and try again.',
+  };
+}
+
 /// Real Google Sign-In (Credential Manager on Android).
 class GoogleAuth implements GoogleIdTokenSource {
   GoogleAuth._();
@@ -49,16 +78,9 @@ class GoogleAuth implements GoogleIdTokenSource {
       }
       return idToken;
     } on GoogleSignInException catch (e) {
-      if (e.code == GoogleSignInExceptionCode.canceled) return null;
+      if (isGoogleCancellation(e)) return null;
       debugPrint('Google sign-in failed: ${e.code} ${e.description}');
-      throw ApiException(switch (e.code) {
-        GoogleSignInExceptionCode.clientConfigurationError ||
-        GoogleSignInExceptionCode.providerConfigurationError =>
-          'Google sign-in is not configured correctly for this app.',
-        GoogleSignInExceptionCode.interrupted =>
-          'Google sign-in was interrupted. Please try again.',
-        _ => 'Google sign-in failed. Check your connection and try again.',
-      });
+      throw ApiException(googleErrorMessage(e));
     }
   }
 

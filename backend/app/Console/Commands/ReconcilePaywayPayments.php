@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\PaywayPayment;
+use App\Services\BakongService;
 use App\Services\PaywayService;
 use Illuminate\Console\Command;
 
@@ -12,9 +13,9 @@ class ReconcilePaywayPayments extends Command
 
     protected $description = 'Verify PayWay payments and release expired stock reservations';
 
-    public function handle(PaywayService $payway): int
+    public function handle(PaywayService $payway, BakongService $bakong): int
     {
-        if (! config('payway.api_key')) {
+        if (! config('payway.api_key') && ! $bakong->enabled()) {
             return self::SUCCESS;
         }
         PaywayPayment::whereIn('status', ['pending', 'expired', 'failed'])

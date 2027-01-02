@@ -38,6 +38,10 @@ class ProductDetailResource extends ProductResource
             'delivery_areas' => $this->delivery_areas ?? [],
             'farm_pickup' => (bool) $this->farm_pickup,
             'pickup_location' => $this->pickup_location,
+            // Average stars, null before the first review, and the latest reviews.
+            'rating' => $this->reviews_avg_rating === null ? null : round((float) $this->reviews_avg_rating, 1),
+            'review_count' => (int) $this->reviews_count,
+            'reviews' => ReviewResource::collection($this->whenLoaded('reviews')),
             'farm_province' => $this->whenLoaded('farmer', fn () => $this->farmer->province),
         ];
     }

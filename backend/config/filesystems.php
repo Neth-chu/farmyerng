@@ -15,6 +15,9 @@ return [
 
     'default' => env('FILESYSTEM_DISK', 'local'),
 
+    // Where product photos are kept: "public" (this computer) or "supabase".
+    'photos' => env('PRODUCT_PHOTO_DISK', 'public'),
+
     /*
     |--------------------------------------------------------------------------
     | Filesystem Disks
@@ -45,6 +48,25 @@ return [
             'visibility' => 'public',
             'throw' => false,
             'report' => false,
+        ],
+
+        // Supabase Storage through its S3 protocol. The bucket is public, so
+        // photo addresses work without signing.
+        'supabase' => [
+            'driver' => 's3',
+            'key' => env('SUPABASE_STORAGE_KEY'),
+            'secret' => env('SUPABASE_STORAGE_SECRET'),
+            'region' => env('SUPABASE_STORAGE_REGION'),
+            'bucket' => env('SUPABASE_STORAGE_BUCKET', 'product-photos'),
+            'endpoint' => rtrim((string) env('SUPABASE_URL'), '/').'/storage/v1/s3',
+            'url' => rtrim((string) env('SUPABASE_URL'), '/').'/storage/v1/object/public/'.env('SUPABASE_STORAGE_BUCKET', 'product-photos'),
+            'use_path_style_endpoint' => true,
+            'request_checksum_calculation' => 'when_required',
+            'response_checksum_validation' => 'when_required',
+            // File names are random and never reused, so phones may keep them.
+            'options' => ['CacheControl' => 'public, max-age=31536000, immutable'],
+            'throw' => false,
+            'report' => true,
         ],
 
         's3' => [

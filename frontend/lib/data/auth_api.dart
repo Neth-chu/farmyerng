@@ -81,6 +81,15 @@ class CodeSent {
   final int expiresIn;
 }
 
+/// A new account: signed in already ([session]) when the server has codes
+/// turned off, otherwise waiting for the code in [sent].
+class SignUpResult {
+  const SignUpResult({required this.sent, this.session});
+
+  final CodeSent sent;
+  final AuthResult? session;
+}
+
 /// Which flow an email code belongs to.
 enum CodePurpose {
   verifyEmail('verify_email'),
@@ -104,8 +113,8 @@ class AuthApi {
   static const _timeout = Duration(seconds: 20);
   static const deviceName = 'FarmYerng app';
 
-  /// Creates the account and emails a verification code.
-  Future<CodeSent> register({
+  /// Creates the account and, when the server asks for codes, emails one.
+  Future<SignUpResult> register({
     required String name,
     required String email,
     required String password,
@@ -117,7 +126,10 @@ class AuthApi {
       'password_confirmation': password,
       'device_name': deviceName,
     });
-    return _codeSent(body, email);
+    return SignUpResult(
+      sent: _codeSent(body, email),
+      session: body['token'] is String ? _authResult(body) : null,
+    );
   }
 
   /// Throws [AuthApiException] with error `email_not_verified` (and a fresh
@@ -149,8 +161,8 @@ class AuthApi {
     return _authResult(body);
   }
 
-  /// Creates a farmer account and texts a verification code.
-  Future<CodeSent> farmerRegister({
+  /// Creates a farmer account and, when the server asks for codes, texts one.
+  Future<SignUpResult> farmerRegister({
     required String name,
     required String phone,
     required String password,
@@ -162,7 +174,10 @@ class AuthApi {
       'password_confirmation': password,
       'device_name': deviceName,
     });
-    return _phoneCodeSent(body, phone);
+    return SignUpResult(
+      sent: _phoneCodeSent(body, phone),
+      session: body['token'] is String ? _authResult(body) : null,
+    );
   }
 
   /// Confirms a new farmer's phone and signs in.

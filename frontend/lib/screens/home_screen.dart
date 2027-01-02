@@ -1,32 +1,28 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
-import '../data/auth_session.dart';
-import '../data/cart.dart';
 import '../data/catalog_api.dart';
 import '../data/models.dart';
 import '../theme/brand.dart';
-import '../widgets/cart_confirmation.dart';
+import '../widgets/auth/auth_controls.dart';
+import '../widgets/product_card.dart';
+import '../widgets/search_field.dart';
 import '../widgets/skeleton.dart';
-import '../widgets/user_avatar.dart';
+import 'notifications_screen.dart';
 import 'product_detail_screen.dart';
 
 const _hPad = 20.0;
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({
-    super.key,
-    this.api,
-    this.onOpenAccount,
-    this.active = true,
-  });
+  const HomeScreen({super.key, this.api, this.active = true, this.onSearch});
 
   final bool active;
 
   /// Injected in tests; defaults to the real backend.
   final CatalogApi? api;
 
-  /// Tapping the profile picture opens the Account tab.
-  final VoidCallback? onOpenAccount;
+  /// Opens the Search page.
+  final VoidCallback? onSearch;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -37,7 +33,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late Future<Catalog> _future = _api.fetchCatalog();
 
   String _category = Category.all.id;
-  String _query = '';
+  bool _allFarmers = false;
+
+  final _productsKey = GlobalKey();
+  final _farmersKey = GlobalKey();
   Future<void>? _refreshing;
 
   @override
@@ -84,17 +83,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  List<Product> _filter(List<Product> all) {
-    final q = _query.trim().toLowerCase();
-    return all
-        .where(
-          (p) =>
-              (_category == 'all' || p.category == _category) &&
-              (q.isEmpty ||
-                  p.name.toLowerCase().contains(q) ||
-                  p.farm.toLowerCase().contains(q)),
-        )
-        .toList();
+  void _scrollTo(GlobalKey section) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = section.currentContext;
+      if (target == null) return;
+      Scrollable.ensureVisible(
+        target,
+        duration: MediaQuery.disableAnimationsOf(target)
+            ? Duration.zero
+            : const Duration(milliseconds: 350),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  /// Shows one category (or everything), from the banner and "See all".
+  void _browse(String category) {
+    setState(() => _category = category);
+    _scrollTo(_productsKey);
   }
 
   @override
@@ -113,25 +119,36 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             return RefreshIndicator(
               color: Brand.green,
               onRefresh: _reload,
-              child: ListView(
+              // Not lazy, so "Discover shops" can scroll to the farms below.
+              child: SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: EdgeInsets.only(
-                  top: 8,
                   bottom: 24 + MediaQuery.paddingOf(context).bottom,
                 ),
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
-                children: [
-                  _Header(onOpenAccount: widget.onOpenAccount),
-                  _SearchBox(onChanged: (v) => setState(() => _query = v)),
-                  const _SeasonBanner(),
-                  if (loading)
-                    const _LoadingState()
-                  else if (catalog == null)
-                    _ErrorState(error: snapshot.error, onRetry: _reload)
-                  else
-                    ..._catalogSections(catalog),
-                ],
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const _Header(),
+                    _SearchRow(onSearch: widget.onSearch),
+                    _SeasonBanner(
+                      onTap: () => _browse(
+                        catalog?.categories
+                                .where((c) => c.id.startsWith('fruit'))
+                                .firstOrNull
+                                ?.id ??
+                            Category.all.id,
+                      ),
+                    ),
+                    if (loading)
+                      const _LoadingState()
+                    else if (catalog == null)
+                      _ErrorState(error: snapshot.error, onRetry: _reload)
+                    else
+                      ..._catalogSections(catalog),
+                  ],
+                ),
               ),
             );
           },
@@ -142,8 +159,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   List<Widget> _catalogSections(Catalog catalog) {
     final categories = [Category.all, ...catalog.categories];
-    final products = _filter(catalog.products);
-    final farmers = catalog.farmers.take(5).toList();
+    final products = _category == Category.all.id
+        ? catalog.products
+        : catalog.products.where((p) => p.category == _category).toList();
+    final farmers = _allFarmers
+        ? catalog.farmers
+        : catalog.farmers.take(5).toList();
     return [
       const _SectionHeader(title: 'Categories'),
       SizedBox(
@@ -163,269 +184,374 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           },
         ),
       ),
-      const _SectionHeader(title: 'Fresh today', action: 'See all'),
+      if (farmers.isNotEmpty)
+        _DiscoverShops(onTap: () => _scrollTo(_farmersKey)),
+      _SectionHeader(
+        key: _productsKey,
+        title: 'Fresh today',
+        top: farmers.isNotEmpty ? 14 : 25,
+        onSeeAll: () => _browse(Category.all.id),
+      ),
       if (products.isEmpty)
         const _EmptyState()
       else
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: _hPad),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final cardWidth = constraints.maxWidth * 0.48;
-              return Wrap(
-                spacing: constraints.maxWidth * 0.04,
-                runSpacing: 14,
-                children: [
-                  for (final p in products)
-                    SizedBox(
-                      width: cardWidth,
-                      child: _ProductCard(
-                        product: p,
-                        onTap: () => ProductDetailScreen.open(
-                          context,
-                          p,
-                          all: catalog.products,
-                          api: _api,
-                        ),
-                      ),
-                    ),
-                ],
-              );
-            },
+          child: ProductGrid(
+            children: [
+              for (final p in products)
+                ProductCard(
+                  product: p,
+                  pictureHeight: 111,
+                  showHeart: false,
+                  onTap: () => ProductDetailScreen.open(
+                    context,
+                    p,
+                    all: catalog.products,
+                    api: _api,
+                  ),
+                ),
+            ],
           ),
         ),
-      const _SectionHeader(title: 'Farmers near you', action: 'See all'),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: _hPad),
-        child: Column(
-          children: [
-            for (final f in farmers)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _FarmerRow(farmer: f),
-              ),
-          ],
+      if (farmers.isNotEmpty) ...[
+        _SectionHeader(
+          key: _farmersKey,
+          title: 'Farmers near you',
+          onSeeAll: catalog.farmers.length > farmers.length
+              ? () => setState(() => _allFarmers = true)
+              : null,
         ),
-      ),
+        for (final f in farmers)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(_hPad, 0, _hPad, 10),
+            child: _FarmerRow(farmer: f),
+          ),
+      ],
     ];
   }
 }
 
+/// Figma "Market header": the crest and a greeting.
 class _Header extends StatelessWidget {
-  const _Header({this.onOpenAccount});
+  const _Header();
 
-  final VoidCallback? onOpenAccount;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: AuthSession.instance,
-      builder: (context, _) {
-        final user = AuthSession.instance.user;
-        final firstName = user?.name.trim().split(RegExp(r'\s+')).first ?? '';
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: _hPad),
-          child: Row(
-            children: [
-              InkWell(
-                onTap: onOpenAccount,
-                customBorder: const CircleBorder(),
-                child: user == null
-                    ? ClipOval(
-                        child: Container(
-                          width: 48,
-                          height: 48,
-                          color: Colors.white,
-                          child: Image.asset('assets/images/logo.png'),
-                        ),
-                      )
-                    : UserAvatar(user: user),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      firstName.isEmpty ? 'Hello 👋' : 'Hello, $firstName 👋',
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        color: Brand.textMuted,
-                      ),
-                    ),
-                    const Text(
-                      "What's fresh today?",
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                        color: Brand.text,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Material(
-                color: Brand.greenSoft,
-                shape: const CircleBorder(),
-                child: IconButton(
-                  tooltip: 'Cart',
-                  onPressed: () {},
-                  icon: const Icon(
-                    Icons.shopping_basket_outlined,
-                    size: 22,
-                    color: Brand.green,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _SearchBox extends StatelessWidget {
-  const _SearchBox({required this.onChanged});
-
-  final ValueChanged<String> onChanged;
+  static String get _greeting => switch (DateTime.now().hour) {
+    >= 5 && < 12 => 'Good morning',
+    >= 12 && < 17 => 'Good afternoon',
+    _ => 'Good evening',
+  };
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(_hPad, 18, _hPad, 0),
-      child: TextField(
-        onChanged: onChanged,
-        textInputAction: TextInputAction.search,
-        style: const TextStyle(fontSize: 16, color: Brand.text),
-        decoration: InputDecoration(
-          hintText: 'Search vegetables, fruits, farms…',
-          hintStyle: const TextStyle(color: Brand.textMuted),
-          prefixIcon: const Icon(
-            Icons.search,
-            size: 20,
-            color: Brand.textMuted,
-          ),
-          filled: true,
-          fillColor: Brand.card,
-          isDense: true,
-          contentPadding: const EdgeInsets.symmetric(vertical: 14),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: Brand.border),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: Brand.green),
-          ),
+      padding: const EdgeInsets.fromLTRB(_hPad, 1, _hPad, 12),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 62),
+        child: Row(
+          children: [
+            Image.asset('assets/images/home/crest.png', width: 48, height: 48),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          _greeting,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            height: 19 / 14,
+                            color: Brand.textMuted,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      Image.asset(
+                        'assets/images/home/wave.png',
+                        width: 20.5,
+                        height: 19.6,
+                      ),
+                    ],
+                  ),
+                  const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      "What's fresh today?",
+                      style: TextStyle(
+                        fontSize: 21.3,
+                        height: 25 / 21.3,
+                        fontWeight: FontWeight.w800,
+                        color: SellerColors.text,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _SeasonBanner extends StatelessWidget {
-  const _SeasonBanner();
+/// Figma "Search": the search field, messages and notifications.
+class _SearchRow extends StatelessWidget {
+  const _SearchRow({required this.onSearch});
+
+  final VoidCallback? onSearch;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(_hPad, 18, _hPad, 0),
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Brand.green,
-        borderRadius: BorderRadius.circular(20),
+    Widget round(String icon, String label, VoidCallback onTap) => Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: onTap,
+        child: SvgPicture.asset('assets/icons/$icon.svg'),
       ),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: _hPad),
       child: Row(
         children: [
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'MANGO SEASON',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.2,
-                    color: Brand.goldSoft,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Straight from the farm, picked this morning',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                    height: 24 / 18,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: () {},
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Brand.gold,
-                    foregroundColor: const Color(0xFF3A2A05),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    textStyle: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  child: const Text('Shop now'),
-                ),
-              ],
+            child: SearchLink(
+              hint: 'Search products, farms',
+              icon: 'home_search',
+              gap: 12,
+              radius: 14,
+              fontSize: 16,
+              onTap: onSearch,
             ),
           ),
           const SizedBox(width: 8),
-          const Text('🥭', style: TextStyle(fontSize: 72)),
+          round(
+            'home_messages',
+            'Messages',
+            () => showComingSoon(context, 'Chat with farmers'),
+          ),
+          const SizedBox(width: 8),
+          round(
+            'home_notifications',
+            'Notifications',
+            () => NotificationsScreen.open(context),
+          ),
         ],
       ),
     );
   }
 }
 
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.title, this.action});
+/// Figma "Mango season banner"; tapping it shows the fruits.
+class _SeasonBanner extends StatelessWidget {
+  const _SeasonBanner({required this.onTap});
 
-  final String title;
-  final String? action;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(_hPad, 26, _hPad, 12),
+      padding: const EdgeInsets.fromLTRB(_hPad, 18, _hPad, 0),
+      child: Material(
+        color: SellerColors.secondary,
+        borderRadius: BorderRadius.circular(20),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'MANGO SEASON',
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 16 / 12,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.6,
+                          color: HomeColors.bannerLabel,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Straight from the farm,\npicked this morning',
+                        style: TextStyle(
+                          fontSize: 18,
+                          height: 24 / 18,
+                          fontWeight: FontWeight.w700,
+                          color: Brand.card,
+                        ),
+                      ),
+                      const SizedBox(height: 11),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: SellerColors.accent,
+                          borderRadius: BorderRadius.circular(17),
+                        ),
+                        child: const Text(
+                          'Shop now',
+                          style: TextStyle(
+                            fontSize: 14,
+                            height: 17 / 14,
+                            fontWeight: FontWeight.w700,
+                            color: SellerColors.orangeText,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Image.asset(
+                  'assets/images/home/mango.png',
+                  width: 68.28,
+                  height: 75.1,
+                ),
+                const SizedBox(width: 4.7),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Figma "Discover shops": jumps to the farms further down.
+class _DiscoverShops extends StatelessWidget {
+  const _DiscoverShops({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(_hPad, 25, _hPad, 0),
+      child: Material(
+        color: Brand.card,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(17),
+          side: const BorderSide(color: SellerColors.border),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: SellerColors.softGreen,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: SvgPicture.asset('assets/icons/seller_store.svg'),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Discover shops',
+                        style: TextStyle(
+                          fontSize: 14,
+                          height: 20 / 14,
+                          fontWeight: FontWeight.w600,
+                          color: SellerColors.text,
+                        ),
+                      ),
+                      SizedBox(height: 1),
+                      Text(
+                        'Local farms, open times and reviews',
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 16 / 12,
+                          fontWeight: FontWeight.w600,
+                          color: SellerColors.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                SvgPicture.asset('assets/icons/seller_chevron.svg'),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({
+    super.key,
+    required this.title,
+    this.top = 25,
+    this.onSeeAll,
+  });
+
+  final String title;
+
+  /// Space above the title.
+  final double top;
+
+  /// Shows "See all" when set.
+  final VoidCallback? onSeeAll;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(_hPad, top, _hPad, 12),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        crossAxisAlignment: CrossAxisAlignment.baseline,
-        textBaseline: TextBaseline.alphabetic,
         children: [
-          Flexible(
+          Expanded(
             child: Text(
               title,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 fontSize: 19,
+                height: 24 / 19,
                 fontWeight: FontWeight.w800,
-                color: Brand.text,
+                color: SellerColors.text,
               ),
             ),
           ),
-          const SizedBox(width: 12),
-          if (action != null)
+          if (onSeeAll != null)
             GestureDetector(
-              onTap: () {},
-              child: Text(
-                action!,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: Brand.green,
+              behavior: HitTestBehavior.opaque,
+              onTap: onSeeAll,
+              child: const Padding(
+                padding: EdgeInsets.only(left: 12),
+                child: Text(
+                  'See all',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: SellerColors.secondary,
+                  ),
                 ),
               ),
             ),
@@ -452,9 +578,11 @@ class _CategoryChip extends StatelessWidget {
       button: true,
       selected: active,
       child: Material(
-        color: active ? Brand.green : Brand.card,
+        color: active ? SellerColors.secondary : Brand.card,
         shape: StadiumBorder(
-          side: BorderSide(color: active ? Brand.green : Brand.border),
+          side: BorderSide(
+            color: active ? SellerColors.secondary : SellerColors.border,
+          ),
         ),
         child: InkWell(
           customBorder: const StadiumBorder(),
@@ -463,8 +591,8 @@ class _CategoryChip extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14),
             child: Row(
               children: [
-                Text(category.emoji, style: const TextStyle(fontSize: 16)),
-                const SizedBox(width: 6),
+                Text(category.emoji, style: const TextStyle(fontSize: 18)),
+                const SizedBox(width: 8),
                 Text(
                   category.label,
                   style: TextStyle(
@@ -476,178 +604,6 @@ class _CategoryChip extends StatelessWidget {
               ],
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The gold + on a product card: puts one unit in the cart.
-class _AddToCart extends StatelessWidget {
-  const _AddToCart({required this.product});
-
-  final Product product;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: 'Add ${product.name} to cart',
-      excludeSemantics: true,
-      child: Material(
-        color: Brand.gold,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () {
-            CartStore.instance.add(product);
-            showCartConfirmation(
-              context,
-              message: '${product.name} added to your cart.',
-            );
-          },
-          child: const SizedBox.square(
-            dimension: 30,
-            child: Icon(Icons.add, size: 20, color: Colors.white),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ProductCard extends StatelessWidget {
-  const _ProductCard({required this.product, required this.onTap});
-
-  final Product product;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Brand.card,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: Brand.border),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              height: 110,
-              color: product.tint,
-              child: Stack(
-                children: [
-                  if (product.photo != null && product.photo!.isNotEmpty)
-                    Positioned.fill(
-                      child: Image.network(
-                        product.photo!,
-                        fit: BoxFit.cover,
-                        cacheWidth: 600,
-                        loadingBuilder: skeletonImage,
-                        errorBuilder: (_, _, _) => Center(
-                          child: Text(
-                            product.emoji,
-                            style: const TextStyle(fontSize: 54),
-                          ),
-                        ),
-                      ),
-                    )
-                  else
-                    Center(
-                      child: Text(
-                        product.emoji,
-                        style: const TextStyle(fontSize: 54),
-                      ),
-                    ),
-                  if (product.distanceKm != null)
-                    Positioned(
-                      top: 8,
-                      left: 8,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.9),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          '${product.distanceKm!.toStringAsFixed(1)} km',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: Brand.textMuted,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    product.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: Brand.text,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    product.farm,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: Brand.textMuted,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text.rich(
-                          TextSpan(
-                            text: '\$${product.price.toStringAsFixed(2)}',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: Brand.green,
-                            ),
-                            children: [
-                              TextSpan(
-                                text: ' / ${product.unit}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                  color: Brand.textMuted,
-                                ),
-                              ),
-                            ],
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      _AddToCart(product: product),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
         ),
       ),
     );
@@ -666,7 +622,7 @@ class _EmptyState extends StatelessWidget {
           Text('🌱', style: TextStyle(fontSize: 36)),
           SizedBox(height: 6),
           Text(
-            'Nothing found. Try another search or category.',
+            'Nothing here yet. Try another category.',
             style: TextStyle(color: Brand.textMuted, fontSize: 14),
           ),
         ],
@@ -682,6 +638,11 @@ class _FarmerRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // New farms have no specialty, province or rating yet.
+    final about = [
+      farmer.specialty,
+      farmer.province,
+    ].where((s) => s.isNotEmpty).join(' · ');
     return Material(
       color: Brand.card,
       shape: RoundedRectangleBorder(
@@ -718,35 +679,38 @@ class _FarmerRow extends StatelessWidget {
                         color: Brand.text,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${farmer.specialty} · ${farmer.province}',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: Brand.textMuted,
+                    if (about.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        about,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: Brand.textMuted,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: Brand.greenSoft,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  '★ ${farmer.rating.toStringAsFixed(1)}',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: Brand.greenDark,
+              if (farmer.rating > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Brand.greenSoft,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '★ ${farmer.rating.toStringAsFixed(1)}',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: Brand.greenDark,
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         ),
@@ -779,18 +743,10 @@ class _LoadingState extends StatelessWidget {
           const _SectionHeader(title: 'Fresh today'),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: _hPad),
-            child: LayoutBuilder(
-              builder: (context, constraints) => Wrap(
-                spacing: constraints.maxWidth * 0.04,
-                runSpacing: 14,
-                children: [
-                  for (var i = 0; i < 4; i++)
-                    SizedBox(
-                      width: constraints.maxWidth * 0.48,
-                      child: const _ProductCardSkeleton(),
-                    ),
-                ],
-              ),
+            child: ProductGrid(
+              children: [
+                for (var i = 0; i < 4; i++) const ProductCardSkeleton(),
+              ],
             ),
           ),
           const _SectionHeader(title: 'Farmers near you'),
@@ -810,39 +766,6 @@ class _LoadingState extends StatelessWidget {
                 ),
               ),
             ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ProductCardSkeleton extends StatelessWidget {
-  const _ProductCardSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    return const SkeletonCard(
-      padding: EdgeInsets.zero,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Bone(height: 110, radius: 0),
-          Padding(
-            padding: EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SkeletonLines([0.75, 0.5]),
-                SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(child: SkeletonLines([0.7], height: 16)),
-                    Bone.circle(30),
-                  ],
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );

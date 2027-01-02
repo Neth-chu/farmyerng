@@ -7,6 +7,7 @@ import 'package:farmyerng/data/payway_api.dart';
 import 'package:farmyerng/main.dart';
 import 'package:farmyerng/screens/cart_screen.dart';
 import 'package:farmyerng/screens/checkout_screen.dart';
+import 'package:farmyerng/screens/invoices/payment_success_screen.dart';
 import 'package:farmyerng/screens/order_placed_screen.dart';
 import 'package:farmyerng/screens/payway_payment_screen.dart';
 import 'package:farmyerng/theme/brand.dart';
@@ -15,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'cart_test.dart' show product;
@@ -91,6 +93,12 @@ class FakePayway {
   String status = 'pending';
   String? refuse;
 
+  /// The backend's local test mode.
+  bool testMode = false;
+
+  /// Bakong KHQR without PayWay.
+  bool bakong = false;
+
   late final client = MockClient((request) async {
     http.Response json(Object body, [int code = 200]) => http.Response(
       jsonEncode(body),
@@ -107,7 +115,9 @@ class FakePayway {
         'data': {'methods': methods},
       });
     }
-    if (request.method == 'POST') {
+    if (path.endsWith('/payway/payments/9/test-pay')) {
+      status = 'paid';
+    } else if (request.method == 'POST') {
       starts.add(jsonDecode(request.body) as Map<String, dynamic>);
       if (refuse != null) return json({'message': refuse}, 503);
     }
@@ -116,16 +126,24 @@ class FakePayway {
       'data': {
         'id': 9,
         'status': status,
+        'method': method,
+        'aba_play_store': 'https://play.google.com/store/apps/details?id=aba',
         'amount': 5.2,
+        'is_test': testMode,
+        'provider': bakong ? 'bakong' : 'payway',
+        'qr_string': bakong ? '00020101021230290009farm@aclb' : null,
+        'merchant_name': bakong ? 'FarmYerng' : null,
         'currency': 'USD',
         'expires_at': DateTime.now()
             .add(const Duration(minutes: 6))
             .toUtc()
             .toIso8601String(),
-        'qr_image': method == 'card'
+        'qr_image': method == 'card' || bakong
             ? null
             : 'data:image/png;base64,${base64Encode(tinyPng)}',
-        'aba_deeplink': method == 'card' ? null : 'abamobilebank://pay',
+        'aba_deeplink': method == 'card' || bakong
+            ? null
+            : 'abamobilebank://pay',
         'checkout_url': '/api/v1/payway/checkout/9?signature=x',
         'order': status == 'paid'
             ? {
@@ -319,6 +337,7 @@ void main() {
   ) async {
     await openCheckout(tester);
     expect(find.text('Unavailable'), findsNWidgets(2));
+    expect(find.text('Bakong KHQR'), findsNothing);
     await scrollTo(tester, find.text('More payment options'), CheckoutScreen);
     await tester.tap(find.text('More payment options'));
     await tester.pumpAndSettle();
@@ -345,7 +364,9 @@ void main() {
         'phone': '+85512345678',
       }),
     });
-    final payway = FakePayway(methods: ['aba_khqr', 'bakong_khqr', 'card']);
+    final payway = FakePayway(
+      methods: ['aba_pay', 'aba_khqr', 'bakong_khqr', 'card'],
+    );
     PaywayApi.instance = PaywayApi(client: payway.client);
     return payway;
   }
@@ -362,7 +383,8 @@ void main() {
 
     expect(find.byType(PaywayPaymentScreen), findsOneWidget);
     expect(find.text('Open ABA Mobile'), findsOneWidget);
-    expect(find.byType(OrderPlacedScreen), findsNothing);
+    expect(find.text('Mark as paid (test)'), findsNothing);
+    expect(find.byType(PaymentSuccessScreen), findsNothing);
     expect(CartStore.instance.isEmpty, isFalse, reason: 'not paid yet');
     expect(payway.starts.single['payment_method'], 'aba_khqr');
     expect(payway.starts.single['idempotency_key'], hasLength(48));
@@ -371,11 +393,107 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
 
-    expect(find.byType(OrderPlacedScreen), findsOneWidget);
+    expect(find.byType(PaymentSuccessScreen), findsOneWidget);
     expect(find.text('ORD-20261229-001'), findsOneWidget);
     expect(find.text('Total paid'), findsOneWidget);
     expect(CartStore.instance.isEmpty, isTrue);
     expect(orders.requests, isEmpty, reason: 'PayWay places the order');
+  });
+
+  testWidgets('a test-mode payment is labelled and can be marked as paid', (
+    tester,
+  ) async {
+    usePayway().testMode = true;
+    await openCheckout(tester);
+    await tapLabelled(tester, abaKhqr);
+    await tapPay(tester);
+
+    expect(find.text('TEST – not a real payment'), findsOneWidget);
+    expect(find.text('Open ABA Mobile'), findsNothing);
+    expect(find.text('Open secure checkout'), findsNothing);
+
+    await scrollTo(
+      tester,
+      find.text('Mark as paid (test)'),
+      PaywayPaymentScreen,
+    );
+    await tester.tap(find.text('Mark as paid (test)'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(PaymentSuccessScreen), findsOneWidget);
+    expect(CartStore.instance.isEmpty, isTrue);
+  });
+
+  const abaPay = 'ABA PAY. Opens ABA Mobile to pay';
+
+  List<String> recordLaunches({bool opens = true}) {
+    final launched = <String>[];
+    final original = PaywayPaymentScreen.launcher;
+    PaywayPaymentScreen.launcher = (uri) async {
+      launched.add('$uri');
+      return opens || uri.scheme == 'https';
+    };
+    addTearDown(() => PaywayPaymentScreen.launcher = original);
+    return launched;
+  }
+
+  testWidgets('ABA PAY opens ABA Mobile once, then waits for PayWay', (
+    tester,
+  ) async {
+    final launched = recordLaunches();
+    final payway = usePayway();
+    await openCheckout(tester);
+    await tapLabelled(tester, abaPay);
+    await tapPay(tester);
+
+    expect(payway.starts.single['payment_method'], 'aba_pay');
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(launched, ['abamobilebank://pay']);
+    expect(find.text('Get ABA Mobile'), findsNothing);
+    expect(find.byType(PaymentSuccessScreen), findsNothing);
+
+    payway.status = 'paid';
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.byType(PaymentSuccessScreen), findsOneWidget);
+  });
+
+  testWidgets('without ABA Mobile, ABA PAY offers the store', (tester) async {
+    final launched = recordLaunches(opens: false);
+    usePayway();
+    await openCheckout(tester);
+    await tapLabelled(tester, abaPay);
+    await tapPay(tester);
+
+    await scrollTo(tester, find.text('Get ABA Mobile'), PaywayPaymentScreen);
+    await tester.tap(find.text('Get ABA Mobile'));
+    await tester.pumpAndSettle();
+    expect(launched.last, startsWith('https://play.google.com/'));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Bakong KHQR draws its own QR and waits for Bakong', (
+    tester,
+  ) async {
+    final payway = usePayway()..bakong = true;
+    await openCheckout(tester);
+    await tapLabelled(
+      tester,
+      'Bakong KHQR. Pay with Bakong or any KHQR bank app',
+    );
+    await tapPay(tester);
+
+    expect(payway.starts.single['payment_method'], 'bakong_khqr');
+    expect(find.byType(QrImageView), findsOneWidget);
+    expect(find.text('Pay to FarmYerng'), findsOneWidget);
+    expect(find.text('Open secure checkout'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    payway.status = 'paid';
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.byType(PaymentSuccessScreen), findsOneWidget);
   });
 
   testWidgets('tapping a method whose first load failed selects it', (
@@ -549,7 +667,10 @@ void main() {
     final aba = labelled('ABA KHQR. Not available');
     expect(tester.getSize(aba), normalSize);
     expect(tester.getSize(aba).width, lessThanOrEqualTo(smallPhone.width));
-    expect(find.byIcon(Icons.payments_outlined), findsOneWidget);
+    expect(
+      find.descendant(of: aba, matching: find.byIcon(Icons.payments_outlined)),
+      findsOneWidget,
+    );
     await scrollTo(tester, find.text('Pay \$5.20'), CheckoutScreen);
     expect(tester.takeException(), isNull);
   });

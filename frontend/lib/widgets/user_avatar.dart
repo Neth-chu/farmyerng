@@ -16,9 +16,9 @@ class UserAvatar extends StatelessWidget {
       child: Text(
         user?.initials ?? '?',
         style: TextStyle(
-          fontSize: size * 0.38,
+          fontSize: size * 0.34,
           fontWeight: FontWeight.w700,
-          color: Brand.greenDark,
+          color: SellerColors.greenText,
         ),
       ),
     );
@@ -30,7 +30,7 @@ class UserAvatar extends StatelessWidget {
         child: Container(
           width: size,
           height: size,
-          color: Brand.greenSoft,
+          color: SellerColors.softGreen,
           child: avatar == null
               ? initials
               : Image.network(

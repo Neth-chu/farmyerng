@@ -8,6 +8,8 @@ import '../data/models.dart';
 import '../theme/brand.dart';
 import '../widgets/cart_confirmation.dart';
 import '../widgets/auth/auth_controls.dart';
+import '../widgets/favorite_button.dart';
+import '../widgets/product_card.dart';
 import '../widgets/round_back_button.dart';
 import '../widgets/skeleton.dart';
 import '../widgets/summary_card.dart';
@@ -89,6 +91,12 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   int _quantity = 1;
   int _photo = 0;
 
+  final _scroll = ScrollController();
+  final _nameKey = GlobalKey();
+
+  /// How the pinned header looks at this scroll position.
+  final _header = ValueNotifier((raised: false, title: false));
+
   Product get _product => _detail?.product ?? widget.product;
 
   /// Highest quantity one order can take: stock or the cart limit.
@@ -103,7 +111,28 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_updateHeader);
     _load();
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _header.dispose();
+    super.dispose();
+  }
+
+  void _updateHeader() {
+    // The name joins the header once the big one has gone under it.
+    final name = _nameKey.currentContext?.findRenderObject() as RenderBox?;
+    final page = _scroll.position.context.storageContext.findRenderObject();
+    final nameBottom = name
+        ?.localToGlobal(Offset(0, name.size.height), ancestor: page)
+        .dy;
+    _header.value = (
+      raised: _scroll.offset > 4,
+      title: nameBottom != null && nameBottom < _StickyHeader.height,
+    );
   }
 
   Future<void> _load() async {
@@ -171,59 +200,88 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             child: Column(
               children: [
                 Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(20, 13, 20, 24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const Align(
-                          alignment: Alignment.centerLeft,
-                          child: RoundBackButton(label: 'Back'),
+                  child: Stack(
+                    children: [
+                      SingleChildScrollView(
+                        controller: _scroll,
+                        padding: const EdgeInsets.fromLTRB(
+                          20,
+                          _StickyHeader.height + 10,
+                          20,
+                          24,
                         ),
-                        const SizedBox(height: 20),
-                        _Photos(
-                          product: p,
-                          photos: d?.photos ?? const [],
-                          selected: _photo,
-                          onSelect: (i) => setState(() => _photo = i),
-                        ),
-                        const SizedBox(height: 20),
-                        if (p.category.isNotEmpty) ...[
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: _Pill(
-                              p.category[0].toUpperCase() +
-                                  p.category.substring(1),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _Photos(
+                              product: p,
+                              photos: d?.photos ?? const [],
+                              selected: _photo,
+                              onSelect: (i) => setState(() => _photo = i),
                             ),
-                          ),
-                          const SizedBox(height: 20),
-                        ],
-                        _NameAndPrice(product: p),
-                        const SizedBox(height: 20),
-                        _QuantityRow(
-                          unit: p.unit,
-                          name: p.name,
-                          quantity: _quantity,
-                          max: _max,
-                          enabled: _inStock,
-                          onChange: (q) => setState(() => _quantity = q),
+                            const SizedBox(height: 20),
+                            if (p.category.isNotEmpty || d?.rating != null) ...[
+                              Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 12,
+                                runSpacing: 8,
+                                children: [
+                                  if (p.category.isNotEmpty)
+                                    _Pill(
+                                      p.category[0].toUpperCase() +
+                                          p.category.substring(1),
+                                    ),
+                                  if (d?.rating case final rating?)
+                                    _Rating(
+                                      rating: rating,
+                                      count: d!.reviewCount,
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 20),
+                            ],
+                            _NameAndPrice(key: _nameKey, product: p),
+                            const SizedBox(height: 20),
+                            _QuantityRow(
+                              unit: p.unit,
+                              name: p.name,
+                              quantity: _quantity,
+                              max: _max,
+                              enabled: _inStock,
+                              onChange: (q) => setState(() => _quantity = q),
+                            ),
+                            if (_error != null) ...[
+                              const SizedBox(height: 20),
+                              _LoadError(message: _error!, onRetry: _load),
+                            ],
+                            if (d != null)
+                              ..._details(d)
+                            else if (_error == null)
+                              const _DetailsSkeleton(),
+                            if (widget.related.isNotEmpty) ...[
+                              const SizedBox(height: 20),
+                              const Text('You may also like', style: _heading),
+                              const SizedBox(height: 12),
+                              _Related(products: widget.related, api: _api),
+                            ],
+                          ],
                         ),
-                        if (_error != null) ...[
-                          const SizedBox(height: 20),
-                          _LoadError(message: _error!, onRetry: _load),
-                        ],
-                        if (d != null)
-                          ..._details(d)
-                        else if (_error == null)
-                          const _DetailsSkeleton(),
-                        if (widget.related.isNotEmpty) ...[
-                          const SizedBox(height: 20),
-                          const Text('You may also like', style: _heading),
-                          const SizedBox(height: 12),
-                          _Related(products: widget.related, api: _api),
-                        ],
-                      ],
-                    ),
+                      ),
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        child: ValueListenableBuilder(
+                          valueListenable: _header,
+                          builder: (_, header, _) => _StickyHeader(
+                            product: p,
+                            raised: header.raised,
+                            showTitle: header.title,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 _PurchaseBar(
@@ -256,6 +314,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
               ? '${_qty(d.stockQuantity!)} ${d.stockUnit ?? _product.unit}'
               : 'Sold out',
         ),
+      if (d.storage != null) ('Storage', d.storage!),
     ];
     final method = _methods[d.productionMethod];
     final quality = <(String, String)>[
@@ -308,12 +367,22 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       const SizedBox(height: 20),
       const Text('Farmer', style: _heading),
       const SizedBox(height: 12),
-      _FarmCard(farm: _product.farm, place: d.farmProvince ?? d.origin),
+      _FarmCard(
+        farm: _product.farm,
+        place: switch (_product.distanceKm ?? widget.product.distanceKm) {
+          final km? => '${km.toStringAsFixed(1)} km away',
+          null => d.farmProvince ?? d.origin,
+        },
+      ),
       const SizedBox(height: 20),
       const Text('Delivery', style: _heading),
       const SizedBox(height: 12),
       _InfoCard(rows: delivery),
-      const SizedBox(height: 12),
+      if (d.reviews.isNotEmpty) ...[
+        const SizedBox(height: 20),
+        _Reviews(reviews: d.reviews),
+      ],
+      const SizedBox(height: 20),
       _ReportButton(
         onTap: () => showComingSoon(context, 'Reporting a product'),
       ),
@@ -332,6 +401,84 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       1 => 'Yesterday',
       _ => orderDate(day),
     };
+  }
+}
+
+/// Back and favorite, pinned over the page. A background and shadow fade in
+/// when the page is scrolled ([raised]), and the product name slides in when
+/// the big one is out of sight ([showTitle]).
+class _StickyHeader extends StatelessWidget {
+  const _StickyHeader({
+    required this.product,
+    required this.raised,
+    required this.showTitle,
+  });
+
+  /// 13 above the 41px buttons, as in Figma, and 10 below.
+  static const double height = 64;
+
+  final Product product;
+  final bool raised;
+  final bool showTitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 220);
+    return AnimatedContainer(
+      duration: duration,
+      curve: Curves.easeOut,
+      height: height,
+      padding: const EdgeInsets.fromLTRB(20, 13, 20, 10),
+      decoration: BoxDecoration(
+        color: Brand.cream.withValues(alpha: raised ? 1 : 0),
+        boxShadow: [
+          BoxShadow(
+            color: CustomerNavColors.shadow.withValues(
+              alpha: raised ? 0.12 : 0,
+            ),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          const RoundBackButton(label: 'Back'),
+          const SizedBox(width: 12),
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: duration,
+              switchInCurve: Curves.easeOut,
+              switchOutCurve: Curves.easeIn,
+              transitionBuilder: (child, animation) => FadeTransition(
+                opacity: animation,
+                child: SlideTransition(
+                  position: Tween(
+                    begin: const Offset(0, 0.5),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: child,
+                ),
+              ),
+              child: showTitle
+                  ? Text(
+                      product.name,
+                      key: const ValueKey('header title'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: _heading,
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ),
+          const SizedBox(width: 12),
+          FavoriteButton(product: product),
+        ],
+      ),
+    );
   }
 }
 
@@ -534,8 +681,223 @@ class _Pill extends StatelessWidget {
   }
 }
 
+/// [rating] out of five stars, rounded to whole stars.
+class _Stars extends StatelessWidget {
+  const _Stars({required this.rating, required this.size});
+
+  final int rating;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: '$rating out of 5 stars',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < 5; i++) ...[
+            if (i > 0) const SizedBox(width: 2),
+            SvgPicture.asset(
+              i >= rating
+                  ? 'assets/icons/review_star_off.svg'
+                  : size > 12
+                  ? 'assets/icons/product_star.svg'
+                  : 'assets/icons/review_star.svg',
+              width: size,
+              height: size,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// "★★★★★ 4.8 (24 reviews)"
+class _Rating extends StatelessWidget {
+  const _Rating({required this.rating, required this.count});
+
+  final double rating;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _Stars(rating: rating.round(), size: 14),
+        const SizedBox(width: 6),
+        Text(
+          rating.toStringAsFixed(1),
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: SellerColors.text,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            count == 1 ? '(1 review)' : '($count reviews)',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 13, color: Brand.textMuted),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// "Customer reviews": the first two, and the rest behind "See all".
+class _Reviews extends StatefulWidget {
+  const _Reviews({required this.reviews});
+
+  final List<ProductReview> reviews;
+
+  @override
+  State<_Reviews> createState() => _ReviewsState();
+}
+
+class _ReviewsState extends State<_Reviews> {
+  static const _preview = 2;
+  bool _all = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final reviews = widget.reviews;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Expanded(child: Text('Customer reviews', style: _heading)),
+            if (reviews.length > _preview)
+              InkWell(
+                onTap: () => setState(() => _all = !_all),
+                child: Text(
+                  _all ? 'Show less' : 'See all',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: SellerColors.secondary,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        for (final r in _all ? reviews : reviews.take(_preview)) ...[
+          const SizedBox(height: 12),
+          _ReviewCard(review: r),
+        ],
+      ],
+    );
+  }
+}
+
+class _ReviewCard extends StatelessWidget {
+  const _ReviewCard({required this.review});
+
+  final ProductReview review;
+
+  /// "Today", "2 days ago", "1 week ago", then the date.
+  static String _ago(DateTime at) {
+    final days = DateTime.now().difference(at).inDays;
+    return switch (days) {
+      <= 0 => 'Today',
+      1 => '1 day ago',
+      < 7 => '$days days ago',
+      < 14 => '1 week ago',
+      < 28 => '${days ~/ 7} weeks ago',
+      _ => orderDate(at),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = review.name.trim().isEmpty ? 'Customer' : review.name.trim();
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Brand.card,
+        border: Border.all(color: SellerColors.border),
+        borderRadius: BorderRadius.circular(17),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(
+                  color: SellerColors.softGreen,
+                  shape: BoxShape.circle,
+                ),
+                child: ExcludeSemantics(
+                  child: Text(
+                    name.characters.first.toUpperCase(),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: CheckoutColors.selected,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: SellerColors.text,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: _Stars(rating: review.rating, size: 12),
+                    ),
+                  ],
+                ),
+              ),
+              if (review.createdAt case final at?) ...[
+                const SizedBox(width: 10),
+                Text(
+                  _ago(at),
+                  style: const TextStyle(fontSize: 13, color: Brand.textMuted),
+                ),
+              ],
+            ],
+          ),
+          if (review.comment.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              review.comment,
+              style: const TextStyle(
+                fontSize: 14,
+                height: 20 / 14,
+                color: SellerColors.muted,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _NameAndPrice extends StatelessWidget {
-  const _NameAndPrice({required this.product});
+  const _NameAndPrice({super.key, required this.product});
 
   final Product product;
 
@@ -911,7 +1273,14 @@ class _Related extends StatelessWidget {
         for (final (i, p) in products.indexed) ...[
           if (i > 0) const SizedBox(width: 14),
           Expanded(
-            child: _RelatedCard(product: p, api: api),
+            child: ProductCard(
+              product: p,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ProductDetailScreen(product: p, api: api),
+                ),
+              ),
+            ),
           ),
         ],
         if (products.length == 1) ...[
@@ -919,133 +1288,6 @@ class _Related extends StatelessWidget {
           const Expanded(child: SizedBox()),
         ],
       ],
-    );
-  }
-}
-
-class _RelatedCard extends StatelessWidget {
-  const _RelatedCard({required this.product, required this.api});
-
-  final Product product;
-  final CatalogApi api;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Brand.card,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(17),
-        side: const BorderSide(color: SellerColors.border),
-      ),
-      child: InkWell(
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => ProductDetailScreen(product: product, api: api),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              height: 126,
-              alignment: Alignment.center,
-              color: product.tint,
-              child: Text(product.emoji, style: const TextStyle(fontSize: 54)),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(13, 12, 13, 13),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    product.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: SellerColors.text,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    product.farm,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: Brand.textMuted,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text.rich(
-                          TextSpan(
-                            text: dollars(product.price),
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: SellerColors.secondary,
-                            ),
-                            children: [
-                              TextSpan(
-                                text: ' / ${product.unit}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                  color: Brand.textMuted,
-                                ),
-                              ),
-                            ],
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      Semantics(
-                        button: true,
-                        label: 'Add ${product.name} to cart',
-                        excludeSemantics: true,
-                        child: Material(
-                          color: SellerColors.accent,
-                          shape: const CircleBorder(),
-                          clipBehavior: Clip.antiAlias,
-                          child: InkWell(
-                            onTap: () {
-                              CartStore.instance.add(product);
-                              showCartConfirmation(
-                                context,
-                                message: '${product.name} added to your cart.',
-                              );
-                            },
-                            child: const SizedBox.square(
-                              dimension: 30,
-                              child: Center(
-                                child: Text(
-                                  '+',
-                                  style: TextStyle(
-                                    fontSize: 21,
-                                    height: 1,
-                                    fontWeight: FontWeight.w700,
-                                    color: Brand.onGold,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
